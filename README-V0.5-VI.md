@@ -1,0 +1,23 @@
+# BTCN2 Web V0.5.0 — GitHub frontend updater
+
+## Chạy ngay (không cần GitHub)
+Tắt console backend cũ trên port 19480, giữ Qt RPC đang chạy. Giải nén vào thư mục mới, chạy Start.cmd (Python 3), hoặc Build-Windows.cmd sau khi cài PyInstaller để tạo gói EXE. Mở http://127.0.0.1:19480/#Home. API /api/version hiển thị phiên bản và tình trạng cập nhật. Bản này chưa có khóa publisher thật: cập nhật bị vô hiệu hóa theo thiết kế. Frontend V0.5 giữ Home V0.4 và Live Explorer V0.3. Các hạn chế cũ vẫn áp dụng.
+
+## Dành cho maintainer: GitHub
+Repository dự kiến https://github.com/btcnative2/BTCN2-Web (chưa tạo / chưa truy cập được). Tạo repo public riêng, không ghi đè BTCN2-Core. Upload source trong thư mục BTCN2-Web, không upload cookie, datadir hoặc private key. Không dùng source main trực tiếp để auto-update.
+
+1. Cài công cụ ký trên máy phát hành: `py -3 -m pip install cryptography`.
+2. Tạo khóa RSA một lần, ngoài repo, có mật khẩu: `py -3 tools/publish.py keygen C:\Private\btcn2-web-signing.pem` (tạo thư mục riêng trước). Giữ private key và mật khẩu offline, sao lưu an toàn. File publisher-key.json chứa public key, được nhúng vào launcher tin cậy. Không thay khóa qua bản cập nhật frontend. Không tự ý lấy public key từ cùng release chưa xác thực.
+3. Cài PyInstaller: `py -3 -m pip install pyinstaller`. Chạy Build-Windows.cmd. Gói `dist\BTCN2-Web\` bao gồm EXE và toàn bộ dependency; không chỉ copy EXE. Phát hành launcher ban đầu qua kênh đáng tin cậy, sau khi kiểm thử Windows.
+4. Khi sửa frontend, cập nhật version.json (ví dụ 0.6.0), giữ API v1, chạy `py -3 tools/publish.py release 0.6.0 C:\Private\btcn2-web-signing.pem release-output`. Script tạo zip frontend, manifest.json và manifest.sig. Đưa 3 file lên GitHub Release tag v0.6.0; không đánh dấu prerelease, đặt latest. Có thể dùng GitHub UI hoặc `gh release create v0.6.0 release-output/manifest.json release-output/manifest.sig release-output/BTCN2-Web-Frontend-v0.6.0.zip --title "BTCN2 Web v0.6.0" --latest --repo btcnative2/BTCN2-Web` sau khi commit source và tạo tag phù hợp. Không tải lên private key.
+5. Client chỉ tải manifest/signature từ latest release và zip từ tag được ký. Xác minh repository, version, API, SHA256, chữ ký và kích thước. Chỉ bốn file index.html, home.css, explorer.css, live.js được nhận. Cache `%LOCALAPPDATA%\BTCN2-Web\releases`. Kiểm tra lại chữ ký và nội dung cache khi khởi động. Tự dùng bản cache hợp lệ nếu GitHub lỗi; nếu không có dùng bản bundled. Không cập nhật server.py hoặc launcher.py từ GitHub. Không cập nhật nóng khi server đang chạy; đóng console và mở lại để cập nhật. `Start.cmd --offline` bỏ qua GitHub; `Start.cmd --bundled` bỏ qua cả cache. Đây là rollback thủ công, không tự phát hiện lỗi chức năng của frontend đã ký.
+
+## Qt: thêm đúng một nút BTCN2 Web
+Patch `qt-integration/add-web-button.patch` dựa trên các đoạn source tag v4.2.0. Áp dụng trên nhánh riêng của Core; sao lưu local thay đổi trước. Từ root Core chạy `git apply --check <đường-dẫn-patch>` rồi `git apply <đường-dẫn-patch>` nếu check đạt. Build Qt theo quy trình hiện có. Patch chỉ thêm QAction trong toolbar có walletFrame và gọi QProcess::startDetached đến Web/BTCN2-Web.exe; giữ Explorer gốc. Chưa compile/test trên Core thật. Nếu source pending relay patch khác, sửa ngữ cảnh thủ công, không reset local changes.
+
+Copy cả nội dung dist/BTCN2-Web/ vào thư mục Web cạnh Qt EXE. Qt cần RPC loopback như cũ: -server=1 -rpcbind=127.0.0.1 -rpcallowip=127.0.0.1 -rpcport=19431. Không tự thay cấu hình, không tự restart Qt, không mở firewall. Nút không tự bật RPC khi Qt chưa có RPC; website sẽ báo offline. Nếu server V0.5 đang chạy thì chỉ mở lại browser, nếu V0.4 chiếm port thì báo dừng backend cũ trước. Không cần WebEngine. Không đóng node khi đóng website.
+
+## Kiểm thử và giới hạn
+- Unit tests dùng khóa ephemeral và mock GitHub: chữ ký, SHA256, ZIP traversal/extra executable, API không tương thích, downgrade, cache offline/corrupt, không có key, HTTPS host. Chạy `py -3 tests/test_updater.py` (cần cryptography để sinh test key).
+- HTTP smoke test Linux: launcher, static HTML, API version, CSP, Host validation, cross-site reject, không serve server.py, không chạy trùng launcher. Syntax Python và JS. Patch check trên fixture từ ngữ cảnh tag v4.2.0; chưa build Core.
+- Chưa kiểm thử GitHub release thật, Windows EXE, nút Qt, node Mainnet trực tiếp. Không có chữ ký chính thức trong gói. Không tạo repository hoặc push source. Không thay đổi consensus, wallet, blockchain. Frontend đã ký vẫn là JavaScript chạy trong trình duyệt, cần review trước khi ký; CSP và read-only backend giảm rủi ro, không phải sandbox tuyệt đối. Không expose port ra Internet.

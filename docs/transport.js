@@ -1,0 +1,13 @@
+/* Public mode never contacts local RPC or arbitrary user-provided URLs. */
+const BTCN2Transport=(()=>{
+ const local=['127.0.0.1','localhost'].includes(location.hostname)&&location.protocol==='http:';
+ let active=null, cfg=null, check=null;
+ function label(text){const e=document.getElementById('sourceState');if(e)e.textContent=text;}
+ async function json(url,timeout=7000){const c=new AbortController(), timer=setTimeout(()=>c.abort(),timeout);try{const r=await fetch(url,{signal:c.signal,cache:'no-store',credentials:'omit',redirect:'error'});const j=await r.json();if(!r.ok)throw Error(j.error||'Data unavailable');return j;}finally{clearTimeout(timer)}}
+ async function config(){if(!cfg){let j=await json(new URL('gateways.json',location.href));if(j.api_version!==1||!Array.isArray(j.gateways))throw Error('Invalid gateway list');cfg=j;}return cfg;}
+ function valid(x){try{const u=new URL(x);return u.protocol==='https:'&&!u.username&&!u.password&&u.port===''&&u.pathname==='/'&&!u.search&&!u.hash&&!/^(localhost|127\.|10\.|192\.168\.|169\.254\.|172\.(1[6-9]|2[0-9]|3[01])\.|\[)/i.test(u.hostname)&&/[a-z]/i.test(u.hostname)&&u.hostname.includes('.')?u.origin:null}catch{return null}}
+ async function select(exclude){if(check)return check;check=(async()=>{const c=await config();if(!/^[a-f0-9]{64}$/i.test(c.genesis||''))throw Error('Public gateways not configured');for(const url of c.gateways.slice(0,8).map(valid).filter(Boolean)){if(url===exclude)continue;try{const v=(await json(url+'/api/version',4000)).data;if(v.service!=='BTCN2-Public-Gateway'||v.api_version!==1||v.genesis!==c.genesis||v.chain!=='main')continue;if(active!==url){active=url;dispatchEvent(new CustomEvent('btcn2-source-change'));}label('Public gateway · '+new URL(url).hostname+' · data not independently verified');return url}catch{}}throw Error('No compatible public gateway online')})();try{return await check}finally{check=null}}
+ async function api(path){if(local){label('Local node · '+location.host);return (await json(new URL('api/'+path,location.href),20000)).data}if(path==='version')return {version:'0.6.0',update_status:'Public web · GitHub Pages'};if(path==='releases')throw Error('Use official release link');try{const url=active||await select();try{return (await json(url+'/api/'+path,12000)).data}catch(e){active=null;const next=await select(url);return (await json(next+'/api/'+path,12000)).data}}catch(e){label('Public mode · '+e.message);throw e}}
+ if(!local){label('Public mode · checking gateways');if(location.protocol==='https:'&&'serviceWorker'in navigator)navigator.serviceWorker.register('./sw.js').catch(()=>{});}
+ return {api,local};
+})();
