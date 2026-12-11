@@ -22,7 +22,17 @@ def same_rpc(port,identity):
     except (OSError,ValueError):return False
 
 def main():
-    p=argparse.ArgumentParser();p.add_argument('--offline',action='store_true');p.add_argument('--bundled',action='store_true');p.add_argument('--no-browser',action='store_true');p.add_argument('--enable-mining',action='store_true',default=True);p.add_argument('--read-only',dest='enable_mining',action='store_false');p.add_argument('--from-qt',action='store_true');p.add_argument('--rpc-port',type=int,default=server.PORT);p.add_argument('--cookie-file',type=Path,default=server.COOKIE);a=p.parse_args()
+    p=argparse.ArgumentParser();p.add_argument('--offline',action='store_true');p.add_argument('--bundled',action='store_true');p.add_argument('--no-browser',action='store_true');p.add_argument('--enable-mining',action='store_true',default=True);p.add_argument('--read-only',dest='enable_mining',action='store_false');p.add_argument('--from-qt',action='store_true');p.add_argument('--rpc-port',type=int,default=server.PORT);p.add_argument('--cookie-file',type=Path,default=server.COOKIE);p.add_argument('--check-update',action='store_true');p.add_argument('--web-install-root',type=Path);a=p.parse_args()
+    if a.check_update:
+        if not a.web_install_root:p.error('--check-update requires --web-install-root')
+        import runtime_update
+        try:
+            changed=runtime_update.install(a.web_install_root)
+            print('Web runtime updated.' if changed else 'Web runtime is current.',flush=True)
+            return 0
+        except Exception as e:
+            print('Web runtime update unavailable: '+str(e),flush=True)
+            return 1
     if not 1<=a.rpc_port<=65535:p.error('Invalid RPC port')
     server.configure_rpc(a.rpc_port,a.cookie_file)
     rpc_identity=hashlib.sha256((str(a.rpc_port)+'\0'+str(a.cookie_file.resolve())).encode()).hexdigest()
