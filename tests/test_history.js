@@ -1,0 +1,16 @@
+const fs=require('fs'),vm=require('vm'),assert=require('assert');
+const js=fs.readFileSync('public/live.js','utf8');
+const f=vm.runInNewContext(js.slice(js.indexOf('function payoutLabel'),js.indexOf('function cube(b'))+'\n({payoutLabel,payoutText,payoutFromBlock,mergeHistory,validHistoryPage})');
+const b=(height,hash='b'+height,parent=height?'b'+(height-1):null)=>({height,hash,previousblockhash:parent});
+const eq=(a,c)=>assert.strictEqual(JSON.stringify(a),JSON.stringify(c));
+eq(f.mergeHistory([b(4),b(3),b(2),b(1),b(0)],[b(5),b(4),b(3)]),[b(5),b(4),b(3),b(2),b(1),b(0)]);
+eq(f.mergeHistory([b(4),b(3),b(2),b(1)],[b(4,'x4','x3'),b(3,'x3','b2'),b(2)]),[b(4,'x4','x3'),b(3,'x3','b2'),b(2),b(1)]);
+eq(f.mergeHistory([b(4),b(3)],[b(20),b(19)]),[b(20),b(19)]);
+assert(f.validHistoryPage(b(2),{before:'b2',blocks:[b(1),b(0)],has_more:false}));
+assert(!f.validHistoryPage(b(2),{before:'b2',blocks:[b(0)],has_more:false}));
+assert(!f.validHistoryPage(b(2),{before:'wrong',blocks:[b(1)],has_more:true}));
+assert(!f.validHistoryPage(b(2),{before:'b2',blocks:[],has_more:false}));
+assert.strictEqual(f.payoutLabel(null),'Unavailable');assert.strictEqual(f.payoutLabel({addresses:[],positive_outputs:1}),'Non-address script');
+assert.strictEqual(f.payoutText({addresses:['a','b'],positive_outputs:2,unaddressed_outputs:1}),'a · b · 1 non-address output(s)');
+eq(f.payoutFromBlock({tx:[{vin:[{coinbase:'00'}],vout:[{value:50,scriptPubKey:{address:'a'}},{value:0,scriptPubKey:{type:'nulldata'}}]}]}),{addresses:['a'],positive_outputs:1,unaddressed_outputs:0});
+console.log('11 history checks passed');

@@ -1,4 +1,4 @@
-const CACHE='btcn2-shell-0.6.0-1',SHELL=['./','./index.html','./home.css?v=06','./explorer.css?v=06','./live.js?v=06','./transport.js?v=061','./manifest.webmanifest','./logo-192.png','./logo-512.png'];
-self.addEventListener('install',e=>e.waitUntil(caches.open(CACHE).then(c=>c.addAll(SHELL))));
-self.addEventListener('activate',e=>e.waitUntil(caches.keys().then(keys=>Promise.all(keys.filter(k=>k.startsWith('btcn2-shell-')&&k!==CACHE).map(k=>caches.delete(k))))));
+const CACHE='btcn2-shell-0.8.9',SHELL=['./','./index.html','./home.css?v=089','./explorer.css?v=089','./live.js?v=089','./transport.js?v=089','./manifest.webmanifest','./logo-192.png','./logo-512.png','./mining.css?v=089','./mining.js?v=089','./history.css?v=089','./history.js?v=089'];
+self.addEventListener('install',e=>e.waitUntil(caches.open(CACHE).then(c=>c.addAll(SHELL)).then(()=>self.skipWaiting())));
+self.addEventListener('activate',e=>e.waitUntil(caches.keys().then(keys=>Promise.all(keys.filter(k=>k.startsWith('btcn2-shell-')&&k!==CACHE).map(k=>caches.delete(k)))).then(()=>self.clients.claim())));
 self.addEventListener('fetch',e=>{if(e.request.method!=='GET')return;let u=new URL(e.request.url);if(u.origin!==self.location.origin||u.pathname.includes('/api/')||u.pathname.endsWith('/gateways.json'))return;if(e.request.mode==='navigate'){e.respondWith(fetch(e.request).catch(()=>caches.match('./index.html')));return}if(SHELL.slice(1).some(p=>new URL(p,self.location.href).href===u.href))e.respondWith(fetch(e.request).catch(()=>caches.match(e.request)));});

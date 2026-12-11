@@ -2,11 +2,11 @@
 import base64, hashlib, io, json, os, re, shutil, tempfile, urllib.request, urllib.parse, zipfile
 from pathlib import Path
 
-VERSION = '0.6.0'
+VERSION = '0.8.9'
 API_VERSION = 1
 REPO = 'btcnative2/BTCN2-Web'
 BASE = f'https://github.com/{REPO}/releases'
-ASSETS = {'index.html','home.css','explorer.css','live.js','transport.js','gateways.json','manifest.webmanifest','sw.js','logo-192.png','logo-512.png'}
+ASSETS = {'index.html','home.css','explorer.css','live.js','transport.js','gateways.json','manifest.webmanifest','sw.js','logo-192.png','logo-512.png','mining.css','mining.js','history.css','history.js'}
 MAX_ZIP = 8 * 1024 * 1024
 MAX_FILE = 4 * 1024 * 1024
 MAX_MANIFEST = 16384
@@ -28,7 +28,7 @@ class Redirect(urllib.request.HTTPRedirectHandler):
 
 def fetch(url,limit):
     if not permitted(url): raise ValueError('Untrusted release URL')
-    with urllib.request.build_opener(Redirect()).open(urllib.request.Request(url,headers={'User-Agent':'BTCN2-Web-Updater/0.6'}),timeout=8) as r:
+    with urllib.request.build_opener(Redirect()).open(urllib.request.Request(url,headers={'User-Agent':'BTCN2-Web-Updater/0.7'}),timeout=8) as r:
         data=r.read(limit+1)
     if len(data)>limit: raise ValueError('Release exceeds size limit')
     return data
@@ -43,7 +43,7 @@ def verify_manifest(raw,sig,key):
     digestinfo=bytes.fromhex('3031300d060960864801650304020105000420')+hashlib.sha256(raw).digest()
     expected=b'\x00\x01'+b'\xff'*(k-len(digestinfo)-3)+b'\x00'+digestinfo
     if pow(int.from_bytes(sig,'big'),e,n).to_bytes(k,'big')!=expected: raise ValueError('Release signature invalid')
-    m=json.loads(raw); ver(m['version']); ver(m['min_core_version'])
+    m=json.loads(raw); v=ver(m['version'])
     if m.get('repository')!=REPO or m.get('channel')!='stable' or type(m.get('api_version')) is not int or m['api_version']!=API_VERSION: raise ValueError('Incompatible release')
     if m.get('asset')!=f'BTCN2-Web-Frontend-v{m["version"]}.zip' or not re.fullmatch('[0-9a-f]{64}',m.get('sha256','')): raise ValueError('Invalid asset manifest')
     if type(m.get('size')) is not int or not 0<m['size']<=MAX_ZIP: raise ValueError('Invalid asset size')
@@ -70,14 +70,13 @@ def bounded(path,limit):
     if len(b)>limit: raise ValueError('Local cache exceeds limit')
     return b
 
-def cached_entry(p,key,core_version):
+def cached_entry(p,key):
     raw=bounded(p/'manifest.json',MAX_MANIFEST); sig=bounded(p/'manifest.sig',1024)
     m=verify_manifest(raw,sig,key)
-    if ver(core_version)<ver(m['min_core_version']): raise ValueError('Core version incompatible')
     if p.name!=m['version']: raise ValueError('Cache version mismatch')
     return m,unpack(bounded(p/'frontend.zip',MAX_ZIP),m)
 
-def select(root,cache,offline=False,bundled=False,core_version=None):
+def select(root,cache,offline=False,bundled=False):
     """Return (version, verified files or None for bundled, status)."""
     if bundled: return VERSION,None,'Bundled frontend selected'
     try:
@@ -86,22 +85,18 @@ def select(root,cache,offline=False,bundled=False,core_version=None):
         if int(key['n'],16).bit_length() not in range(2048,4097) or key['e']!=65537: raise ValueError('Invalid publisher key')
     except Exception:
         return VERSION,None,'Updates disabled: publisher key not provisioned'
-    if core_version is None:
-        return VERSION,None,'Updates disabled: Core version unavailable'
-    ver(core_version)
     best=VERSION; files=None; message='Bundled frontend'
     cache.mkdir(parents=True,exist_ok=True)
     for p in cache.iterdir():
         try:
             if not p.is_dir() or ver(p.name)<=ver(best): continue
-            m,f=cached_entry(p,key,core_version); best=m['version']; files=f; message='Verified cached release'
+            m,f=cached_entry(p,key); best=m['version']; files=f; message='Verified cached release'
         except Exception: continue
     if offline: return best,files,message+' (offline mode)'
     try:
         raw=fetch(BASE+'/latest/download/manifest.json',MAX_MANIFEST)
         sig=fetch(BASE+'/latest/download/manifest.sig',1024)
         m=verify_manifest(raw,sig,key)
-        if ver(core_version)<ver(m['min_core_version']): raise ValueError('Core version incompatible')
         if ver(m['version'])<=ver(best): return best,files,'No newer compatible release'
         data=fetch(BASE+'/download/v'+m['version']+'/'+m['asset'],MAX_ZIP)
         f=unpack(data,m)
@@ -113,7 +108,7 @@ def select(root,cache,offline=False,bundled=False,core_version=None):
             try: staging.rename(dest)
             except OSError:
                 # Another launcher may have won the race. Verify its cache rather than replacing it.
-                cached_entry(dest,key,core_version)
+                cached_entry(dest,key)
         finally: shutil.rmtree(staging,ignore_errors=True)
         return m['version'],f,'Verified GitHub update installed'
     except Exception as e:

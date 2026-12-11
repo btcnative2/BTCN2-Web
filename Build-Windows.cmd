@@ -1,5 +1,5 @@
 @echo off
 cd /d "%~dp0"
-py -3 -m PyInstaller --noconfirm --clean --onefile --noconsole --name BTCN2-Web --add-data "public;public" --add-data "publisher-key.json;." launcher.py
+py -3 -m PyInstaller --noconfirm --clean --onedir --noconsole --name BTCN2-Web --add-data "public;public" --add-data "publisher-key.json;." --add-data "lan_worker.py;." --add-data "cpu_v3.py;." --add-data "parallel_sha.py;." launcher.py
 if errorlevel 1 exit /b 1
-echo Build complete: dist\BTCN2-Web.exe
+echo Build complete: dist\BTCN2-Web\BTCN2-Web.exe
