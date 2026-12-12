@@ -20,7 +20,9 @@ class RevisionTest(unittest.TestCase):
  def metadata(self,version=r.VERSION):return json.dumps({'tag_name':'v'+version,'draft':False,'prerelease':False}).encode()
  def setup_root(self,tmp):
   p=Path(tmp);(p/'publisher-key.json').write_text(json.dumps(self.key));return p,p/'Web'
- def test_same_version_update_and_no_downgrade(self):
+ @patch.object(u,'IDENTITY',r.identity(r.VERSION,1))
+ @patch.object(u,'verify_startup')
+ def test_same_version_update_and_no_downgrade(self,probe):
   with tempfile.TemporaryDirectory() as t:
    p,root=self.setup_root(t);e,data,m=self.bundle(2);core=Mock(return_value={'managed_publication_policy':1})
    with patch.object(u,'ROOT',p),patch.object(u,'fetch',side_effect=[self.metadata(),e,data]):self.assertTrue(u.check(root,core))
@@ -32,6 +34,7 @@ class RevisionTest(unittest.TestCase):
    e,data,m=self.bundle(2)
    with patch.object(u,'ROOT',p),patch.object(u,'fetch',side_effect=[self.metadata(),e]):self.assertFalse(u.check(root,core))
    self.assertEqual(json.loads((root/'current.json').read_text())['build'],3)
+ @patch.object(u,'IDENTITY',r.identity(r.VERSION,1))
  def test_core_gate(self):
   with tempfile.TemporaryDirectory() as t:
    p,root=self.setup_root(t);e,data,m=self.bundle()

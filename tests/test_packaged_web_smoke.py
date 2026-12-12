@@ -42,7 +42,10 @@ class PackagedWebSmoke(unittest.TestCase):
                 with urllib.request.urlopen(f'http://127.0.0.1:{port}/index.html', timeout=2) as response:
                     html = response.read().decode('utf-8')
                 self.assertTrue(all(name in html for name in ('mineThreads', 'mineBalance', 'mineAuto')))
-                self.assertIn('0.9.3', str(version))
+                expected = json.loads((EXE.parent / '_internal/version.json').read_text())
+                for prefix in ('', 'backend_'):
+                    self.assertEqual(version['data'][prefix + 'version'], expected['version'])
+                    self.assertEqual(version['data'][prefix + 'build'], expected['build'])
             finally:
                 proc.terminate()
                 try:

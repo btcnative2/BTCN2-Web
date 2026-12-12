@@ -1,5 +1,6 @@
 """Signed full-runtime updates. Unique immutable build assets, atomic selection."""
 import base64, hashlib, io, json, os, re, shutil, stat, tempfile, urllib.request, urllib.parse, zipfile
+import subprocess
 from pathlib import Path, PurePosixPath
 from release_identity import VERSION, BUILD, IDENTITY, identity, folder, ROOT
 import updater
@@ -67,6 +68,18 @@ def validate(z,version,build):
     if identity(marker['version'],marker.get('build',0))!=identity(version,build) or marker.get('api_version')!=1 or marker.get('channel')!='stable':raise ValueError('Runtime identity mismatch')
     return entries
 
+def verify_startup(stage, version, build):
+    # PyInstaller children must load their own bundled environment.
+    with tempfile.TemporaryDirectory(prefix='btcn2-runtime-check-') as state:
+        env = dict(os.environ, LOCALAPPDATA=state, PYINSTALLER_RESET_ENVIRONMENT='1')
+        process = subprocess.run(
+            [str((stage / 'BTCN2-Web.exe').resolve()), '--verify-runtime'],
+            cwd=stage, env=env, capture_output=True, timeout=30, check=True,
+            creationflags=getattr(subprocess, 'CREATE_NO_WINDOW', 0))
+    info = json.loads(process.stdout)
+    if (info['version'], info['build'], info['backend_version'], info['backend_build']) != (version, build, version, build):
+        raise ValueError('Staged executable identity mismatch')
+
 def install(root,m,data):
     if len(data)!=m['size'] or hashlib.sha256(data).hexdigest()!=m['sha256']:raise ValueError('Runtime digest mismatch')
     v,b=m['version'],m['build']; dest=root/folder(v,b)
@@ -78,6 +91,7 @@ def install(root,m,data):
                 if i.is_dir():continue
                 p=stage.joinpath(*PurePosixPath(i.filename).parts);p.parent.mkdir(parents=True,exist_ok=True)
                 with z.open(i) as src,p.open('xb') as out:shutil.copyfileobj(src,out)
+        verify_startup(stage, v, b)
         stage.rename(dest)
     finally:shutil.rmtree(stage,ignore_errors=True)
 

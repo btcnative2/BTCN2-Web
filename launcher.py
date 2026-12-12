@@ -15,8 +15,28 @@ def same_rpc(port,identity):
     try:return json.loads(lifecycle.record_path(port).read_text('utf-8')).get('rpc_identity')==identity
     except (OSError,ValueError):return False
 
+def verify_runtime():
+    """Check the frozen backend and bundled frontend without starting a mining session."""
+    with ThreadingHTTPServer(('127.0.0.1', 0), server.Handler) as http:
+        server.WEB_PORT = http.server_port
+        thread = threading.Thread(target=http.serve_forever, daemon=True)
+        thread.start()
+        try:
+            info = lifecycle.info(http.server_port)
+            if not info or (info['backend_version'], info['backend_build']) != (updater.VERSION, BUILD):
+                raise ValueError('Backend startup check failed')
+            html = lifecycle.read_http(http.server_port, '/index.html')
+            if html != (ROOT / 'public/index.html').read_bytes() or f'Web V{updater.VERSION} · Build {BUILD:03}'.encode() not in html:
+                raise ValueError('Bundled frontend startup check failed')
+            print(json.dumps({key: info[key] for key in ('version', 'build', 'backend_version', 'backend_build')}))
+        finally:
+            http.shutdown()
+            thread.join()
+    return 0
+
 def main():
-    p=argparse.ArgumentParser();p.add_argument('--offline',action='store_true');p.add_argument('--bundled',action='store_true');p.add_argument('--no-browser',action='store_true');p.add_argument('--enable-mining',action='store_true',default=True);p.add_argument('--read-only',dest='enable_mining',action='store_false');p.add_argument('--from-qt',action='store_true');p.add_argument('--rpc-port',type=int,default=server.PORT);p.add_argument('--cookie-file',type=Path,default=server.COOKIE);p.add_argument('--check-update',action='store_true');p.add_argument('--web-install-root',type=Path);a=p.parse_args()
+    p=argparse.ArgumentParser();p.add_argument('--offline',action='store_true');p.add_argument('--bundled',action='store_true');p.add_argument('--no-browser',action='store_true');p.add_argument('--enable-mining',action='store_true',default=True);p.add_argument('--read-only',dest='enable_mining',action='store_false');p.add_argument('--from-qt',action='store_true');p.add_argument('--rpc-port',type=int,default=server.PORT);p.add_argument('--cookie-file',type=Path,default=server.COOKIE);p.add_argument('--check-update',action='store_true');p.add_argument('--web-install-root',type=Path);p.add_argument('--verify-runtime', action='store_true');a=p.parse_args()
+    if a.verify_runtime:return verify_runtime()
     if not 1<=a.rpc_port<=65535:p.error('Invalid RPC port')
     server.configure_rpc(a.rpc_port,a.cookie_file)
     if a.check_update:
