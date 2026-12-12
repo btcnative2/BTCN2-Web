@@ -27,12 +27,20 @@ class Tests(unittest.TestCase):
   self.assertEqual(payload(a,CHAIN,'Mine')[-1],500)
   a['mode']='asic';self.assertEqual(payload(a,CHAIN,'Mine')[-2:],[-1,-1])
  def test_settings_and_heartbeat(self):
+  import threading,json
   with tempfile.TemporaryDirectory() as tmp:
-   path=Path(tmp)/'config.json';rpc=Mock(side_effect=lambda m,*a:CHAIN if m=='getblockchaininfo' else {})
-   agent=Mock();agent.status.return_value={'running':True,'mode':'cpu','stats':{'sha_hps':5}}
-   p=Publisher(rpc,lambda:agent,path);p.tick();rpc.assert_not_called();p.configure({'enabled':True,'name':'Miner A'});p.tick();self.assertTrue(p.last[2]);self.assertEqual(rpc.call_count,2);p.tick();self.assertEqual(rpc.call_count,3) # reads tip but suppresses duplicate publish
-   p.configure({'enabled':False,'name':'Miner A'});p.tick();self.assertFalse(p.last[2]);self.assertEqual(p.last[-2:],[0,0]);n=rpc.call_count;p.tick();self.assertEqual(rpc.call_count,n)
-   self.assertFalse(Publisher(rpc,lambda:agent,path).settings['enabled'])
+   path=Path(tmp)/'config.json';path.write_text(json.dumps({'enabled':False,'name':'Miner A'}))
+   agent=Mock();agent.lock=threading.RLock();agent.status.return_value={'running':True,'mode':'cpu','stats':{'sha_hps':5}}
+   def call(m,*a):
+    if m=='getblockchaininfo':return CHAIN
+    if m=='setminingheartbeat':return {'node_id':ID,'reports':[dict(node_id=ID,name=a[0],mode=a[1],running=a[2],height=a[3],parent=a[4],rx_hps=a[5],sha_hps=a[6],timestamp=100,age=0)]}
+    raise AssertionError(m)
+   rpc=Mock(side_effect=call);p=Publisher(rpc,lambda:agent,path)
+   self.assertTrue(p.settings['enabled']);p.tick();self.assertTrue(p.last[2]);self.assertEqual(rpc.call_count,2);p.tick();self.assertEqual(rpc.call_count,3)
+   with self.assertRaises(ValueError):p.configure({'enabled':False,'name':'Miner A'})
+   p.configure({'name':'Miner B'});p.tick();self.assertEqual(p.last[0],'Miner B')
+   agent.status.return_value={'running':False};p.tick();self.assertFalse(p.last[2]);self.assertEqual(p.last[-2:],[0,0]);n=rpc.call_count;p.tick();self.assertEqual(rpc.call_count,n)
+   self.assertTrue(Publisher(rpc,lambda:agent,path).settings['enabled'])
  def test_invalid_name(self):
   with self.assertRaises(ValueError):Publisher.validate({'enabled':True,'name':'<script>'})
  def test_old_core_public(self):

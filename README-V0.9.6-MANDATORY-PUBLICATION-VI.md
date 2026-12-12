@@ -1,0 +1,24 @@
+# BTCN2 Web V0.9.6 — Mandatory Mining Publication (Preview)
+
+Kế thừa V0.9.5, Adaptive Hybrid Mining, Persistent Community và thống kê realtime. Chính sách công bố bắt buộc áp dụng cho mọi miner **được Web chính thức quản lý**: CPU Solo, Hybrid, LAN Coordinator, integrated multi-ASIC và managed native bridge. Không thêm quy tắc consensus; miner độc lập, CLI hoặc phần mềm tự sửa vẫn có thể không công bố. Không thay đổi giao thức heartbeat V1 hoặc định dạng chữ ký.
+
+## Hành vi
+- Bỏ checkbox Publish; chỉ cho sửa Public node name. API `/api/mining-network/settings` nhận `{"name":"Miner A"}`; `enabled:true` cũ vẫn tương thích, `enabled:false` bị HTTP 409. Cấu hình cũ false được chuyển sang true trong bộ nhớ khi tải, ghi true khi lưu tên. Tên mặc định BTCN2 Miner.
+- Start Mining có thông báo trước khi gửi thông tin công khai. Agent kiểm tra readiness cũ, RPC `getminingnetwork` có `managed_publication_policy: 1`, luồng heartbeat đang sống và Core chấp nhận một report idle có chữ ký trước khi khởi tạo worker. Nếu thất bại, không khởi động. Probe idle tránh công bố Mining khi khởi tạo worker thất bại.
+- Background publisher gửi report đang chạy ở lần kiểm tra kế tiếp (poll 3 giây, phụ thuộc độ trễ RPC và rate limit Core). Sau đó mỗi 30 giây, hoặc khi tên/mode/tip thay đổi. Kiểm tra phản hồi chứa chính report của node, không chỉ HTTP thành công. Nếu mất khả năng publish, thử lại và yêu cầu dừng miner được quản lý khi quá 75 giây kể từ lần Core chấp nhận report gần nhất. Có thể chậm hơn do timeout RPC, lịch thực thi, và công việc đang xử lý. Không tự khởi động lại sau khi dừng. Stop gửi Idle một lần; nếu Core không liên lạc được, report cũ stale 90 giây/hết hạn 180 giây.
+- UI báo lỗi RPC đã lọc (mã lỗi, không lộ credentials) và tự cập nhật khi phục hồi. Publishing nghĩa là Core cục bộ đã lưu report, **không** phải ACK của peer từ xa. Để thấy miner, observer phải chạy Core hỗ trợ relay V0.9.4 trở lên; không cần Join Community hay công bố nếu chỉ quan sát. Không bảo đảm tất cả peer nhận ngay; Tor/P2P có độ trễ và phân vùng mạng.
+- Giữ nguyên Node ID từ public key, name, mode, running, reported RandomX/SHA, next height và local parent tip, timestamp. Parent là tip node báo cáo, không phải bằng chứng của SHA job đang thực thi. Không thêm Core version, worker count hoặc ASIC count vào wire V1; local profile vẫn hiển thị số worker/ASIC như cũ. Không truyền địa chỉ ví, IP, hostname, mật khẩu hoặc worker name trong heartbeat. Public key cố định + tên và nhịp hoạt động có thể bị liên kết qua thời gian, kể cả dùng Tor. Rate là tự báo cáo; không chứng minh hashrate hoặc tất cả miner trên mạng. Native bridge không cung cấp rate thì giữ unknown, không giả số.
+
+## Nâng cấp Core Qt / CLI / daemon
+1. Dừng miner trước khi nâng cấp. Sao lưu ví và source; tạo worktree riêng. Giữ nguyên datadir, Community SQLite, Hybrid và các bản vá Qt Wallet. Không áp dụng lặp các bản vá đã có.
+2. Nếu Core chưa có relay V0.9.4, đọc README tương ứng và tích hợp Persistent Community + mining-network. Nếu chưa có summary V0.9.5 thì áp dụng apply-live-statistics.py theo README V0.9.5.
+3. Từ thư mục source Web mới:
+   ```powershell
+   py -3 .\core-integration\apply-mandatory-publication.py "C:\path\to\BTCN2-Core" --check
+   py -3 .\core-integration\apply-mandatory-publication.py "C:\path\to\BTCN2-Core"
+   ```
+   Patch chỉ sửa `src/rpc/net.cpp` và thêm functional test, sao lưu `mandatory-publication-v096-backup`. Bổ sung capability `managed_publication_policy: 1` vào RPC getminingnetwork và kiểm tra running report phải có parent/height đúng tip local tại thời điểm kiểm tra; giải phóng cs_main trước khi publish. Không khóa trực tiếp dnacapacitymine hoặc submitblock; chính sách bắt buộc nằm trong Web Agent, không phải consensus.
+4. Build Qt/CLI/daemon theo quy trình dự án, Build-Windows.cmd cho Web và đặt onedir Web + _internal bên cạnh Qt. Mở Qt bản mới, chạy `getminingnetwork`, kiểm tra `managed_publication_policy: 1`. Kiểm tra `/api/version` là 0.9.6. Nếu anchor mismatch, review và tích hợp thủ công; không ghi đè tùy tiện.
+5. Chạy `python -m unittest discover -s tests` trong source Web, `node tests/test_*.js` từng file; Core chạy functional tests p2p_btcn2_community.py, p2p_btcn2_mining_network.py, p2p_btcn2_mining_summary.py, p2p_btcn2_mandatory_publication.py. Test trên regtest trước, tiếp đến hai Qt qua Tor: A mining, B observer; thử Stop, restart, mất RPC, thay đổi tip, thiếu peer; đo độ trễ, verify block/tx/Wallet/Community/Hybrid/ASIC/LAN regression. Kiểm tra không tự chạy lại sau watchdog stop.
+
+**Giới hạn:** Source Preview. C++ build và relay thực tế chưa được xác nhận trong môi trường này. Core V0.9.5 chưa có capability mới sẽ không chạy managed mining V0.9.6; observer vẫn xem reports được. Không hard fork, không xóa blockchain, không sửa difficulty hoặc ticket V3. Chính sách có thể bị bỏ qua bởi miner bên ngoài hoặc source sửa đổi.

@@ -29,7 +29,8 @@ def read_config():
     except (KeyError,TypeError,ValueError,OSError): raise MiningError('Invalid mining.json: trusted bridge path, hash, genesis and private LAN IPv4 are required.')
 
 class Agent:
-    def __init__(self,rpc,cookie,port,cpu_rpc=None,on_mined=None):
+    def __init__(self,rpc,cookie,port,cpu_rpc=None,on_mined=None,publication_guard=None):
+        self.publication_guard=publication_guard
         self.hybrid_requested=None;self.hybrid_effective=None;self.hybrid_metrics=None;self.hybrid_state=None;self.on_mined=on_mined; self.asic=None; self.stratum_port=3333; self.stratum_max=MAX_DEVICES; self.firewall_status=None
         self.lan=None;self.lan_server=None;self.cpu_rpc=cpu_rpc or rpc; self.cpu_thread=None; self.cpu_stop=threading.Event(); self.mode=None; self.cpu_threads=1; self.stats={}; self.rpc=rpc;self.cookie=cookie;self.port=port;self.token=None;self.lock=threading.RLock();self.proc=None;self.lines=collections.deque(maxlen=100);self.started=None;self.listen=None;self.last_stop=0;self.stopping=False
     def enable(self):
@@ -154,6 +155,10 @@ class Agent:
                 try:support=self.rpc('help','dnacapacitymine')
                 except Exception:support=None
                 if not isinstance(support,str) or 'rx_threads' not in support:raise MiningError('Hybrid requires Core with rx_threads RPC. Apply Core patch and rebuild; legacy CPU remains available.')
+            if self.publication_guard:
+                from mining_network import PublicationError
+                try:self.publication_guard(info)
+                except PublicationError as e:raise MiningError(str(e)) from e
             self.hybrid_requested=requested;self.hybrid_effective=None;self.hybrid_metrics=None;self.hybrid_state=None
             self.asic=None
             if mode=='distributed':

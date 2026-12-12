@@ -1,0 +1,6 @@
+V0.9.6 source preview test results
+Python: 127 tests passed (unittest discover -s tests), including 10 new tests covering mandatory publication and HTTP API.
+JavaScript: 60 checks passed across five existing test files; public JS syntax checks passed.
+public/docs mirrored assets checked byte-for-byte.
+Core patch: 3 anchors checked on fixture from V0.9.5 package; application, backup and repeated-apply refusal passed. No actual C++ compilation or real Core relay test performed.
+Functional Core regtest supplied, not executed. Windows packaging/build and multi-node mainnet unverified.

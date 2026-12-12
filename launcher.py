@@ -105,8 +105,8 @@ def main():
         if http:
             if thread and thread.is_alive():http.shutdown();thread.join()
             http.server_close()
-            if server.PUBLISHER:server.PUBLISHER.close()
             server.MINING.stop()
+            if server.PUBLISHER:server.PUBLISHER.close()
             if server.MINING.cpu_thread and server.MINING.cpu_thread.is_alive():
                 print('Waiting for CPU worker and any in-flight RPC to finish...',flush=True);server.MINING.cpu_thread.join()
         if instance:

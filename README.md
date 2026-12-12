@@ -1,3 +1,7 @@
+# V0.9.6 — Mandatory Mining Publication Preview
+
+Current instructions: [README-V0.9.6-MANDATORY-PUBLICATION-VI.md](README-V0.9.6-MANDATORY-PUBLICATION-VI.md). Official managed mining requires signed local publication; upgrade Core before starting. Prior release notes are historical.
+
 # V0.9.5 — Real-time Mining Statistics Preview
 
 Current instructions: [README-V0.9.5-REALTIME-MINING-VI.md](README-V0.9.5-REALTIME-MINING-VI.md). Core upgrade adds `getminingnetworksummary`; prior release notes below are historical.

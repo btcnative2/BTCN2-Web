@@ -5,7 +5,7 @@ function threadUI(){const n=Number(e('mineThreads').value);text('mineThreadValue
 function balanceUI(){const n=Number(e('mineThreads').value),max=Math.min(32,Math.max(1,n-1));wantedRx=Math.max(1,Math.min(max,wantedRx));e('mineBalancePanel').hidden=!hybridOn;e('mineBalance').max=String(Math.max(1,max-1));e('mineBalance').value=String(max-wantedRx);e('mineRxBar').style.width=(n===1?50:wantedRx/n*100)+'%';text('mineBalanceValue',n===1?'1 shared · sequential':`${wantedRx} RX / ${n-wantedRx} SHA`);e('mineBalance').disabled=!enabled||busy||autoBalance||max<=1||(running&&!activeHybrid);e('mineApply').disabled=!running||!activeHybrid||!enabled||busy||!allocationDirty;e('mineAuto').disabled=!enabled||busy||n<3||(running&&!activeHybrid);e('mineAuto').checked=autoBalance;e('mineHybrid').checked=hybridOn;e('mineHybrid').disabled=running||busy||!enabled;}
 function setThreadValue(n){e('mineThreads').value=String(Math.max(1,Math.min(maxThreads,Number.isInteger(n)?n:1)));threadUI();}
 function hash(v){return BTCN2Format.hash(v)}
-function rawRate(id,rx,sha){e(id).title=`RandomX: ${BTCN2Format.raw(rx)} H/s; SHA-256d: ${BTCN2Format.raw(sha)} H/s`;}
+function rawRate(id,rx,sha){e(id).title=`RandomX: ${BTCN2Format.raw(rx)} H/s; SHA-256d: ${BTCN2Format.raw(sha)} H/s`;} 
 const sessionKey='btcn2-mining-session-088';
 const previousSessionKey='btcn2-mining-session-082';
 const prefsKey='btcn2-mining-preferences-081';

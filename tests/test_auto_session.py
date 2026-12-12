@@ -49,3 +49,16 @@ class AutoSession(unittest.TestCase):
     s=status(token);self.assertTrue(s['authorized']);self.assertTrue(s['running']);self.assertEqual(s['mode'],'asic_multi');self.assertEqual(s['listen'],'192.168.1.193')
    _,j=self.exchange(self.grant());self.assertTrue(status(j['data']['token'])['authorized'])
   server.SESSIONS[token]=time.monotonic()-1;self.assertFalse(status(token)['authorized'])
+
+ def test_required_publication_api(self):
+  import tempfile
+  from mining_network import Publisher
+  with tempfile.TemporaryDirectory() as tmp:
+   pub=Publisher(Mock(),lambda:self.agent,Path(tmp)/'config.json')
+   _,j=self.exchange(self.grant());headers={'Origin':self.url,'X-BTCN2-Mining-Token':j['data']['token']}
+   with patch.object(server,'PUBLISHER',pub):
+    self.assertEqual(self.post('/api/mining-network/settings',{'enabled':False,'name':'Mine'},headers)[0],409)
+    self.assertEqual(self.post('/api/mining-network/settings',{'name':'Mine'},headers)[0],200)
+    self.assertEqual(self.post('/api/mining/start',{'address':'a'*25,'mode':'cpu'},headers)[0],409)
+    self.assertFalse(self.agent._running())
+  html=lifecycle.read_http(self.port,'/index.html');self.assertNotIn(b'id="mnPublish"',html);self.assertIn(b'Publication: Required',html)

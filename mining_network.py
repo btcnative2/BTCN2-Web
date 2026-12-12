@@ -1,4 +1,4 @@
-"""Voluntary mining telemetry. No wallet, address, worker name or RPC credentials leave the node."""
+"""Mandatory managed mining telemetry. No wallet, address, worker name or RPC credentials leave the node."""
 import json,math,re,threading,time,os,tempfile
 from pathlib import Path
 NAME=re.compile(r'[A-Za-z0-9 ._-]{1,48}\Z')
@@ -11,7 +11,7 @@ def rate(x):
 def payload(a,chain,name):
     running=a.get('running') is True and a.get('state')!='stopping'
     mode=a.get('mode') if running else 'idle'
-    if mode=='cpu' and a.get('hybrid_effective'):mode='hybrid'
+    if mode=='cpu' and (a.get('hybrid_effective') or a.get('hybrid_requested')):mode='hybrid'
     if mode not in MODES:raise ValueError('Unknown mode')
     st=a.get('stats',{});rx=rate(st.get('rx_hps'));sha=rate(st.get('sha_hps'))
     if mode=='distributed':
@@ -53,17 +53,27 @@ def summary(rows, tip, height, supported):
         result[key+'_reporters']=len(values) if supported is True and valid_tip else None
     return result
 
+PUBLICATION_POLICY=1
+HEARTBEAT_INTERVAL=30
+FAILURE_GRACE=75
+
+class PublicationError(Exception): pass
+
 class Publisher:
+    """Managed miners require a Core-accepted signed report; no delivery ACK is implied.
+    Lock order: agent.lock then publisher.lock. All RPCs are bounded by server timeout.
+    """
     def __init__(self,rpc,agent,path):
-        self.rpc=rpc;self.agent=agent;self.path=Path(path);self.lock=threading.RLock();self.stop_event=threading.Event();self.thread=None;self.last=None;self.last_at=0;self.error=None
-        self.settings={'enabled':False,'name':'BTCN2 Miner'}
+        self.rpc=rpc;self.agent=agent;self.path=Path(path);self.lock=threading.RLock();self.stop_event=threading.Event();self.thread=None;self.last=None;self.last_at=0;self.last_good=None;self.error=None
+        self.settings={'enabled':True,'name':'BTCN2 Miner'}
         try:
-            d=json.loads(self.path.read_text());self.settings=self.validate(d)
+            d=json.loads(self.path.read_text());self.settings=self.validate(d,migrate=True)
         except (OSError,ValueError,TypeError):pass
     @staticmethod
-    def validate(d):
-        if not isinstance(d,dict) or set(d)!={'enabled','name'} or type(d['enabled'])!=bool or not isinstance(d['name'],str) or not NAME.fullmatch(d['name']) or not d['name'].strip():raise ValueError('Name: 1–48 ASCII letters, numbers, spaces, dots, underscores or hyphens.')
-        return dict(d)
+    def validate(d,migrate=False):
+        if not isinstance(d,dict) or set(d) not in ({'name'},{'enabled','name'}) or not isinstance(d.get('name'),str) or not NAME.fullmatch(d['name']) or not d['name'].strip():raise ValueError('Name: 1–48 ASCII letters, numbers, spaces, dots, underscores or hyphens.')
+        if 'enabled' in d and (type(d['enabled'])!=bool or (not d['enabled'] and not migrate)):raise ValueError('Mining publication is required and cannot be disabled.')
+        return {'enabled':True,'name':d['name']}
     def configure(self,d):
         d=self.validate(d)
         with self.lock:
@@ -76,19 +86,46 @@ class Publisher:
             self.settings=d;self.last_at=0
         return self.status()
     def status(self):
-        with self.lock:return dict(self.settings,error=self.error)
-    def tick(self,closing=False):
+        with self.lock:return dict(self.settings,required=True,error=self.error,publishing=bool(self.last and self.last[2] and self.last_good is not None and time.monotonic()-self.last_good<FAILURE_GRACE and not self.error))
+    def _publish(self,p):
+        result=self.rpc('setminingheartbeat',*p)
+        node=result.get('node_id') if isinstance(result,dict) else None
+        if not isinstance(node,str) or not NODE.fullmatch(node):raise PublicationError('Core mining identity unavailable.')
+        rows=reports(result,p[4]);matches=[r for r in rows if r['node_id']==node and r['name']==p[0] and r['mode']==p[1] and r['running']==p[2] and r['height']==p[3] and r['parent']==p[4] and r['age']<10 and r['rx_hps']==(None if p[5]<0 else p[5]) and r['sha_hps']==(None if p[6]<0 else p[6])]
+        if not matches:raise PublicationError('Core did not confirm the local mining report.')
+        self.last=p;self.last_at=time.monotonic();self.last_good=self.last_at;self.error=None
+    def prepare(self,chain):
+        """Call under agent.lock before starting any worker. Idle probe never claims mining."""
         with self.lock:
-            enabled=self.settings['enabled'] and not closing
-            if not enabled and (not self.last or not self.last[2]):return
+            if not self.thread or not self.thread.is_alive() or self.stop_event.is_set():raise PublicationError('Mining heartbeat service is not running.')
             try:
-                a=self.agent().status(True) if enabled else {'running':False}
-                # Do not advertise idle agents repeatedly; send a single stop report.
-                if not a.get('running') and (not self.last or not self.last[2]):return
-                p=payload(a,self.rpc('getblockchaininfo'),self.settings['name'] if enabled else self.last[0]);now=time.monotonic()
-                if self.last and p[:3]==self.last[:3] and p[3:5]==self.last[3:5] and now-self.last_at<30:return
-                self.rpc('setminingheartbeat',*p);self.last=p;self.last_at=now;self.error=None
-            except Exception:self.error='Heartbeat unavailable; check Core support and connection.'
+                data=self.rpc('getminingnetwork')
+                if not isinstance(data,dict) or data.get('managed_publication_policy')!=PUBLICATION_POLICY:raise PublicationError('Update Core for mandatory mining publication (V0.9.6 patch).')
+                self._publish(payload({'running':False},chain,self.settings['name']))
+            except Exception as e:
+                self.error=self._error(e);raise PublicationError(self.error) from e
+    @staticmethod
+    def _error(e):
+        if isinstance(e,PublicationError):return str(e)
+        code=getattr(e,'code',None)
+        return 'Mining heartbeat unavailable'+(f' (RPC {code})' if type(code)==int else '')+'; check Core and connection.'
+    def tick(self,closing=False):
+        agent=self.agent()
+        with agent.lock,self.lock:
+            running=False
+            try:
+                a=agent.status(True) if not closing else {'running':False}
+                running=a.get('running') is True and a.get('state')!='stopping'
+                if not running and (not self.last or not self.last[2]):return
+                p=payload(a,self.rpc('getblockchaininfo'),self.settings['name']);now=time.monotonic()
+                if self.last and p[:5]==self.last[:5] and now-self.last_at<HEARTBEAT_INTERVAL and not self.error:return
+                self._publish(p)
+            except Exception as e:
+                self.error=self._error(e)
+                if running and (self.last_good is None or time.monotonic()-self.last_good>=FAILURE_GRACE):
+                    agent._log('Mandatory mining heartbeat unavailable; stopping managed miner.')
+                    try:agent.stop()
+                    except Exception:self.error+=' Stop failed; stop miner manually.'
     def start(self):
         if self.thread:return
         def run():

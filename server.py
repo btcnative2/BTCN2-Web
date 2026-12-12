@@ -5,7 +5,7 @@ from http.server import ThreadingHTTPServer,SimpleHTTPRequestHandler
 from urllib.parse import urlsplit,parse_qs
 ROOT=Path(__file__).resolve().parent
 PUBLIC=ROOT/'public'
-BACKEND_VERSION="0.9.5"
+BACKEND_VERSION="0.9.6"
 FRONTEND_VERSION=BACKEND_VERSION
 INSTANCE_ID=None
 LIFECYCLE_TOKEN=None
@@ -163,10 +163,10 @@ def network_activity(public=False):
     # Remote data comes only from the Core signature-verifying relay.
     chain=safe('getblockchaininfo') or {}
     result['reports'],result['summary'],data,result['relay_supported']=mining_report_snapshot(chain)
-    result['scope']='signed voluntary reports observed through compatible P2P peers; not global census'
+    result['scope']='signed reports observed through compatible P2P peers; not global census'
     if not public:
         result['node_id']=data.get('node_id') or None
-        result['settings']=PUBLISHER.status() if PUBLISHER else {'enabled':False,'name':'BTCN2 Miner'}
+        result['settings']=PUBLISHER.status() if PUBLISHER else {'enabled':True,'required':True,'name':'BTCN2 Miner','publishing':False}
     else:
         # Gateway may display already-public remote reports, never private agent data.
         for row in result['reports']:row.pop('local',None)
@@ -212,6 +212,7 @@ def configure_rpc(port,cookie):
     PORT=port;COOKIE=Path(cookie)
     MINING=Agent(rpc,COOKIE,PORT,lambda method,*args:rpc(method,*args,timeout=180),on_mined=record_mined)
     PUBLISHER=Publisher(rpc,lambda:MINING,COOKIE.parent/"mining-network.json")
+    MINING.publication_guard=PUBLISHER.prepare
 
 HEX=re.compile(r'^[0-9a-fA-F]{64}$')
 class Handler(SimpleHTTPRequestHandler):
@@ -255,7 +256,8 @@ class Handler(SimpleHTTPRequestHandler):
                 return self.reply_json(200,{'data':{'token':session}}) if session else self.reply_json(403,{'error':'Launch authorization expired or invalid. Open Web again from Qt or Start.cmd.'})
             if self.path=='/api/mining-network/settings':
                 if PUBLISHER is None or SHUTTING_DOWN:raise MiningError('Publisher unavailable')
-                return self.reply_json(200,{'data':PUBLISHER.configure(data)})
+                try:return self.reply_json(200,{'data':PUBLISHER.configure(data)})
+                except ValueError as e:raise MiningError(str(e)) from e
             if self.path.startswith('/api/community/'):
                 if SHUTTING_DOWN or not authorized(self.headers.get('X-BTCN2-Mining-Token','')):return self.reply_json(403,{'error':'Local session authorization required'})
                 try:
@@ -292,6 +294,7 @@ class Handler(SimpleHTTPRequestHandler):
                 if not {'address'}<=set(data)<={'address','password','mode','allow_stalled','threads','stratum','hybrid'}:raise ValueError()
                 with MINING.lock:
                     if SHUTTING_DOWN or not authorized(self.headers.get('X-BTCN2-Mining-Token','')):raise MiningError('Web backend is shutting down or session locked.')
+                    if PUBLISHER is None or MINING.publication_guard is None:raise MiningError('Mandatory mining publication service unavailable.')
                     result=MINING.start(data['address'],data.get('password',''),data.get('mode','asic'),data.get('allow_stalled',False),data.get('threads',1),data.get('stratum'),data.get('hybrid'))
             else:
                 if data:raise ValueError()
