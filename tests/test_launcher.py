@@ -1,28 +1,22 @@
-import io
-import json
-import sys
 import unittest
-from pathlib import Path
-from unittest.mock import patch
+from types import SimpleNamespace
 
-sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 import launcher
+import updater
 
 
 class LauncherTests(unittest.TestCase):
-    def response(self, data):
-        return io.BytesIO(json.dumps({'data': data}).encode())
-
-    def test_existing_service_requires_identity_and_mainnet(self):
-        version = {'service': 'BTCN2-Web', 'api_version': 1, 'genesis': launcher.server.GENESIS}
-        status = {'chain': {'chain': 'main'}, 'genesis': launcher.server.GENESIS}
-        with patch.object(launcher.server.OPENER, 'open', side_effect=[self.response(version), self.response(status)]):
-            self.assertTrue(launcher.current())
-        with patch.object(launcher.server.OPENER, 'open', return_value=self.response({'service': 'other'})):
-            self.assertFalse(launcher.current())
-        status['genesis'] = '0' * 64
-        with patch.object(launcher.server.OPENER, 'open', side_effect=[self.response(version), self.response(status)]):
-            self.assertFalse(launcher.current())
+    def test_existing_session_requires_matching_backend_and_mode(self):
+        args = SimpleNamespace(enable_mining=True, bundled=False)
+        version = {
+            'service': 'BTCN2-Web', 'backend_version': updater.VERSION,
+            'version': updater.VERSION, 'lifecycle_api': 1,
+            'mining_enabled': True, 'shutting_down': False,
+        }
+        self.assertTrue(launcher.same_session(version, args))
+        for field, value in [('service', 'other'), ('backend_version', '0.8.9'),
+                             ('mining_enabled', False), ('shutting_down', True)]:
+            self.assertFalse(launcher.same_session({**version, field: value}, args))
 
 
 if __name__ == '__main__':

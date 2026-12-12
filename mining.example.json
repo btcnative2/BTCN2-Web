@@ -1,0 +1,9 @@
+{
+  "bridge_exe": "C:\\BTCN2\\BTCN2-Stratum-V3.exe",
+  "sha256": "REPLACE_WITH_VERIFIED_RELEASE_SHA256",
+  "genesis": "0000004cba78c3e592e47b5d9b2dc974f39e943f9ff1896cd962271c2593effb",
+  "listen": "192.168.1.100",
+  "axeos_ips": [],
+  "port": 3333,
+  "max_devices": 16
+}

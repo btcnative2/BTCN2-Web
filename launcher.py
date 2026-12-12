@@ -1,119 +1,113 @@
-"""Open the bundled BTCN2 Web backend, or the public static site if unavailable."""
-import argparse
-import json
-import os
-import re
-import sys
-import tempfile
-import time
-import webbrowser
+import argparse, json, hashlib, secrets, sys, tempfile, threading, time, webbrowser
 from pathlib import Path
 from http.server import ThreadingHTTPServer
+import server, updater, lifecycle, runtime_update
 
-if sys.stdout is None:
-    sys.stdout = open(os.devnull, 'w')
-if sys.stderr is None:
-    sys.stderr = open(os.devnull, 'w')
+ROOT=Path(__file__).resolve().parent
 
-import server
-import updater
+def current():return lifecycle.info(server.WEB_PORT)
 
-ROOT = Path(__file__).resolve().parent
-PUBLIC_URL = 'https://btcnative2.github.io/BTCN2-Web/'
+def same_session(v,a):
+    return bool(v and v.get('service')=='BTCN2-Web' and v.get('backend_version')==updater.VERSION and v.get('lifecycle_api')==1 and not v.get('shutting_down') and v.get('mining_enabled') is a.enable_mining and (not (a.bundled or a.enable_mining) or v.get('version')==updater.VERSION))
 
-
-def current():
-    base = f'http://127.0.0.1:{server.WEB_PORT}/api/'
-    try:
-        with server.OPENER.open(base + 'version', timeout=2) as response:
-            version = json.load(response)['data']
-        if (version.get('service'), version.get('api_version'), version.get('genesis')) != (
-            'BTCN2-Web', 1, server.GENESIS
-        ):
-            return False
-        with server.OPENER.open(base + 'status', timeout=5) as response:
-            status = json.load(response)['data']
-        return status['chain']['chain'] == 'main' and status['genesis'] == server.GENESIS
-    except (OSError, ValueError, KeyError, TypeError):
-        return False
-
-
-def notify(message, from_qt):
-    print(message, flush=True)
-    if from_qt and os.name == 'nt':
-        import ctypes
-        ctypes.windll.user32.MessageBoxW(None, message, 'BTCN2 Web', 0x30)
-
-
-def fallback(message, args):
-    notify(message + '\nOpening Public Mode. Live data requires an available HTTPS gateway.', args.from_qt)
-    if not args.no_browser:
-        webbrowser.open(PUBLIC_URL)
-    return 1
-
+def same_rpc(port,identity):
+    try:return json.loads(lifecycle.record_path(port).read_text('utf-8')).get('rpc_identity')==identity
+    except (OSError,ValueError):return False
 
 def main():
-    parser = argparse.ArgumentParser()
-    parser.add_argument('--offline', action='store_true')
-    parser.add_argument('--bundled', action='store_true')
-    parser.add_argument('--no-browser', action='store_true')
-    parser.add_argument('--from-qt', action='store_true')
-    parser.add_argument('--cookie-file', type=Path)
-    parser.add_argument('--rpc-port', type=int)
-    args = parser.parse_args()
-    if args.cookie_file:
-        server.COOKIE = args.cookie_file
-    if args.rpc_port:
-        if not 1 <= args.rpc_port <= 65535:
-            parser.error('Invalid RPC port')
-        server.PORT = args.rpc_port
-    url = f'http://127.0.0.1:{server.WEB_PORT}/'
-
-    if current():
-        if not args.no_browser:
-            webbrowser.open(url)
+    p=argparse.ArgumentParser();p.add_argument('--offline',action='store_true');p.add_argument('--bundled',action='store_true');p.add_argument('--no-browser',action='store_true');p.add_argument('--enable-mining',action='store_true',default=True);p.add_argument('--read-only',dest='enable_mining',action='store_false');p.add_argument('--from-qt',action='store_true');p.add_argument('--rpc-port',type=int,default=server.PORT);p.add_argument('--cookie-file',type=Path,default=server.COOKIE);p.add_argument('--check-update',action='store_true');p.add_argument('--web-install-root',type=Path);a=p.parse_args()
+    if a.check_update:
+        if not a.web_install_root:p.error('--web-install-root is required with --check-update')
+        try:runtime_update.check(a.web_install_root);return 0
+        except (OSError,ValueError,KeyError,RuntimeError,TypeError) as e:
+            print('BTCN2 Web runtime update unavailable: '+str(e),flush=True);return 1
+    if not 1<=a.rpc_port<=65535:p.error('Invalid RPC port')
+    server.configure_rpc(a.rpc_port,a.cookie_file)
+    rpc_identity=hashlib.sha256((str(a.rpc_port)+'\0'+str(a.cookie_file.resolve())).encode()).hexdigest()
+    port=server.WEB_PORT
+    def open_page(existing_version=None):
+        build=existing_version or updater.VERSION
+        url=f'http://127.0.0.1:{port}/?build={build}&launch={secrets.token_hex(8)}#'+('Mining' if a.enable_mining else 'Home')
+        print('Opening local BTCN2 Web (mining requires explicit Start).',flush=True)
+        if a.no_browser:return
+        if a.enable_mining:
+            r=json.loads(lifecycle.record_path(port).read_text('utf-8'))
+            v=current()
+            if not v or r.get('instance_id')!=v.get('instance_id') or r.get('rpc_identity')!=rpc_identity:raise lifecycle.LifecycleError('Launcher identity mismatch')
+            grant=json.loads(lifecycle.read_http(port,'/api/lifecycle/grant',32768,{'X-BTCN2-Lifecycle-Token':r['token'],'Content-Type':'application/json'},b'{}'))['data']['grant']
+            url+='?auth='+grant
+        # Fragment is not sent to HTTP server. Do not print the secret URL.
+        if not webbrowser.open(url):print('Browser could not open; launch again from Qt or Start.cmd.',flush=True)
+    http=None;thread=None;tmp=None;instance=None
+    try:
+        with lifecycle.startup_lock(port):
+            existing=current() if lifecycle.occupied(port) else None
+            if same_session(existing,a) and same_rpc(port,rpc_identity):
+                print('Current BTCN2 Web backend already running.',flush=True);open_page();return 0
+            if existing and existing.get('service')=='BTCN2-Web' and existing.get('backend_version'):
+                try:newer=updater.ver(existing['backend_version'])>updater.ver(updater.VERSION)
+                except ValueError:newer=True
+                if newer:raise lifecycle.LifecycleError('A newer backend is already running; refusing downgrade.')
+            # Reopen an active miner on the verified previous backend, not a second miner.
+            # The user can stop it in that browser, then rerun this launcher to upgrade.
+            def resume_active():
+                v=current()
+                if not (a.enable_mining and v and v.get('service')=='BTCN2-Web' and v.get('lifecycle_api')==1 and v.get('mining_enabled') is True and not v.get('shutting_down') and same_rpc(port,rpc_identity)):
+                    return False
+                if not isinstance(v.get('backend_version'),str):return False
+                try:updater.ver(v['backend_version'])
+                except ValueError:return False
+                status=lifecycle.info(port,'/api/mining/status')
+                if not status or status.get('running') is not True:return False
+                print('Existing miner is active; reopening its authorized controls without interrupting it. Stop mining, then launch again to upgrade.',flush=True)
+                open_page(v['backend_version']);return True
+            if existing and resume_active():return 0
+            # Prepare new frontend before stopping the previous backend.
+            tmp=tempfile.TemporaryDirectory(prefix='btcn2-web-')
+            cache=lifecycle.state_dir()/'releases'
+            try:version,files,message=updater.select(ROOT,cache,a.offline,a.bundled or a.enable_mining)
+            except OSError:version,files,message=updater.VERSION,None,'Cache unavailable; bundled frontend'
+            server.PUBLIC=ROOT/'public'
+            if files is not None:
+                for name,data in files.items():(Path(tmp.name)/name).write_bytes(data)
+                server.PUBLIC=Path(tmp.name)
+            if not (server.PUBLIC/'index.html').is_file():raise lifecycle.LifecycleError('New frontend missing; old backend left intact.')
+            if lifecycle.occupied(port):
+                print('Checking previous Web backend for safe replacement...',flush=True)
+                try:lifecycle.takeover(port,existing)
+                except lifecycle.LifecycleError:
+                    if resume_active():return 0
+                    raise
+            http=ThreadingHTTPServer(('127.0.0.1',port),server.Handler)
+            instance=secrets.token_hex(16);server.INSTANCE_ID=instance;server.LIFECYCLE_TOKEN=secrets.token_urlsafe(32);server.SHUTTING_DOWN=False
+            server.FRONTEND_VERSION=version;server.UPDATE_STATUS=message
+            if a.enable_mining: server.MINING.enable();print('Local mining controls enabled; automatic browser authorization.',flush=True)
+            lifecycle.register(port,{'instance_id':instance,'token':server.LIFECYCLE_TOKEN,'rpc_identity':rpc_identity})
+            thread=threading.Thread(target=http.serve_forever,daemon=True);thread.start()
+            v=current()
+            if not v or v.get('instance_id')!=instance or v.get('version')!=version or v.get('backend_version')!=updater.VERSION:raise lifecycle.LifecycleError('New backend identity check failed.')
+            # Confirm the actual HTTP HTML equals the newly selected frontend.
+            if lifecycle.read_http(port,'/index.html')!=(server.PUBLIC/'index.html').read_bytes():raise lifecycle.LifecycleError('New frontend verification failed.')
+            print(f'BTCN2 Web {version} | Backend {updater.VERSION} | {message}',flush=True)
+            print('NEW BACKEND VERIFIED',flush=True);open_page()
+        while thread.is_alive():thread.join(.5)
         return 0
-
-    try:
-        chain = server.rpc('getblockchaininfo')
-        genesis = server.rpc('getblockhash', 0)
-        network = server.rpc('getnetworkinfo')
-        if chain.get('chain') != 'main' or genesis != server.GENESIS:
-            return fallback('The local RPC is not BTCN2 mainnet.', args)
-    except server.RPCError:
-        return fallback('BTCN2 RPC is unavailable. Check loopback RPC and cookie authentication.', args)
-    match = re.search(r'/N2:(\d+\.\d+\.\d+)/', network.get('subversion', ''))
-    core_version = match.group(1) if match else None
-
-    try:
-        http = ThreadingHTTPServer(('127.0.0.1', server.WEB_PORT), server.Handler)
-    except OSError:
-        for _ in range(20):
-            if current():
-                if not args.no_browser:
-                    webbrowser.open(url)
-                return 0
-            time.sleep(0.5)
-        return fallback('Port 19480 is occupied by another service.', args)
-
-    with http, tempfile.TemporaryDirectory(prefix='btcn2-web-') as temp:
-        cache = Path(os.environ.get('LOCALAPPDATA', str(Path.home()))) / 'BTCN2-Web' / 'releases'
-        version, files, message = updater.select(ROOT, cache, args.offline, args.bundled, core_version)
-        if files is not None:
-            for name, data in files.items():
-                (Path(temp) / name).write_bytes(data)
-            server.PUBLIC = Path(temp)
-        server.FRONTEND_VERSION = version
-        server.UPDATE_STATUS = message
-        print(f'BTCN2 Web {version} | {url} | {message}', flush=True)
-        if not args.no_browser:
-            webbrowser.open(url)
-        try:
-            http.serve_forever()
-        except KeyboardInterrupt:
-            pass
-    return 0
-
-
-if __name__ == '__main__':
+    except KeyboardInterrupt:return 0
+    except (OSError,lifecycle.LifecycleError,ValueError) as e:
+        print('BTCN2 Web startup stopped: '+str(e),flush=True);return 1
+    finally:
+        if http:
+            if thread and thread.is_alive():http.shutdown();thread.join()
+            http.server_close()
+            server.MINING.stop()
+            if server.MINING.cpu_thread and server.MINING.cpu_thread.is_alive():
+                print('Waiting for CPU worker and any in-flight RPC to finish...',flush=True);server.MINING.cpu_thread.join()
+        if instance:
+            try:
+                with lifecycle.startup_lock(port): lifecycle.unregister(port,instance)
+            except (OSError,lifecycle.LifecycleError): pass
+        if tmp:tmp.cleanup()
+if __name__=='__main__':
+    import multiprocessing
+    multiprocessing.freeze_support()
     sys.exit(main())

@@ -6,3 +6,11 @@ build/
 dist/
 *.spec
 release-output/
+
+mining.json
+
+distributed.json
+lan-identity/
+
+community/
+*.sqlite

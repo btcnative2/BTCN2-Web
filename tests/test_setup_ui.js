@@ -1,0 +1,4 @@
+const fs=require('fs'),vm=require('vm'),assert=require('assert');const src=fs.readFileSync('public/mining.js','utf8');
+const els={stratumIP:{value:'192.168.1.193'},stratumPort:{value:'3334'},stratumMax:{value:'4'},stratumAxe:{value:'192.168.1.103, 192.168.1.104'},stratumFirewall:{checked:true,disabled:true}};
+const ctx={e:id=>els[id],text:()=>{}};const funcs=vm.runInNewContext(src.slice(src.indexOf('let setupLoaded='),src.indexOf('function controls()'))+'\nsetupWindows=true;({setupURL,setupPayload})',ctx);
+assert.equal(funcs.setupURL(),'stratum+tcp://192.168.1.193:3334');let p=funcs.setupPayload();assert.equal(p.port,3334);assert.equal(p.max_devices,4);assert.equal(p.axeos_ips.length,2);assert.equal(p.firewall,true);els.stratumPort.value='65536';assert.equal(funcs.setupURL(),'');console.log('6 Stratum setup UI checks passed (mock DOM)');

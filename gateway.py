@@ -2,7 +2,6 @@
 Use a dedicated wallet-disabled node and reverse-proxy rate/connection limits.
 """
 import argparse, json, re, threading, time
-from collections import deque
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import urlsplit, parse_qs
 import server as core
@@ -13,13 +12,19 @@ HEX=core.HEX
 def fields(x, names): return {k:x[k] for k in names.split() if k in x}
 def query(path, genesis, template=False):
     u=urlsplit(path); a=parse_qs(u.query, max_num_fields=3); q=a.get('q',[''])[0]; bh=a.get('block',[''])[0]
-    if u.path=='/api/version': return {'service':'BTCN2-Public-Gateway','api_version':1,'version':'0.6.0','chain':'main','genesis':genesis}
+    if u.path=='/api/version': return {'service':'BTCN2-Public-Gateway','api_version':1,'version':'0.8.5','chain':'main','genesis':genesis}
     if u.path=='/api/status':
         b=core.rpc('getblockchaininfo'); assert_main(b)
         n=core.safe('getnetworkinfo') or {}; m=core.safe('getmempoolinfo') or {}
         return {'chain':fields(b,'chain blocks headers bestblockhash chainwork difficulty initialblockdownload verificationprogress randomx_background_height'),'connections':n.get('connections'),'mempool':fields(m,'size bytes usage'),'hashrate':core.safe('getnetworkhashps')}
     if u.path=='/api/live':
         result=core.live_snapshot(allow_template=template); assert_main(result);return result
+    if u.path=='/api/mining-history':
+        assert_main(core.rpc('getblockchaininfo'));return core.history_index(True).query(a.get('period',['all'])[0],int(a.get('offset',['0'])[0]),q)
+    if u.path=='/api/mining-network':
+        assert_main(core.rpc('getblockchaininfo'));return core.network_activity(True)
+    if u.path=='/api/block-history':
+        assert_main(core.rpc('getblockchaininfo'));return core.block_history(q)
     if u.path=='/api/block':
         if q.isdecimal() and len(q)<10:q=core.rpc('getblockhash',int(q))
         if not HEX.fullmatch(q):raise ValueError('Invalid block identifier')
@@ -37,8 +42,6 @@ def assert_main(b):
 class Gateway(BaseHTTPRequestHandler):
     # Fixed bound, separate from wallet backend. Reverse proxy must enforce public rate limits.
     slots=threading.BoundedSemaphore(4)
-    recent=deque()
-    rate_lock=threading.Lock()
     def log_message(self,fmt,*args): pass
     def reply(self,status,payload):
         body=json.dumps(payload,separators=(',',':')).encode()
@@ -49,12 +52,6 @@ class Gateway(BaseHTTPRequestHandler):
     def do_GET(self):
         if self.headers.get('Origin') not in (None,self.server.origin):return self.reply(403,{'error':'Origin not allowed'})
         if len(self.path)>512:return self.reply(414,{'error':'Request too long'})
-        with self.rate_lock:
-            now=time.monotonic()
-            while self.recent and self.recent[0]<now-60:self.recent.popleft()
-            limited=len(self.recent)>=120
-            if not limited:self.recent.append(now)
-        if limited:return self.reply(429,{'error':'Gateway rate limit'})
         if not self.slots.acquire(False):return self.reply(429,{'error':'Gateway busy'})
         try:
             self.reply(200,{'data':query(self.path,self.server.genesis,self.server.template)})
