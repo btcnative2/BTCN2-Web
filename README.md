@@ -1,10 +1,18 @@
-# V0.9.3 — Adaptive Hybrid CPU Mining
+# V0.9.5 — Real-time Mining Statistics Preview
 
-Current instructions: [README-V0.9.3-HYBRID-MINING-VI.md](README-V0.9.3-HYBRID-MINING-VI.md). Use with [BTCN2 Core V4.2.2](https://github.com/btcnative2/BTCN2-Core/releases/tag/v4.2.2). Hybrid balances CPU workers between RandomX and SHA-256d; it does not control ASIC, Bitaxe or LAN workers. Community V0.9.2 remains available.
+Current instructions: [README-V0.9.5-REALTIME-MINING-VI.md](README-V0.9.5-REALTIME-MINING-VI.md). Core upgrade adds `getminingnetworksummary`; prior release notes below are historical.
+
+# V0.9.4 — Live Mining Network Preview
+
+Current instructions: [README-V0.9.4-LIVE-MINING-NETWORK-VI.md](README-V0.9.4-LIVE-MINING-NETWORK-VI.md). Requires Core heartbeat integration for remote miner reports; previous versions below are historical.
+
+# V0.9.3 — Adaptive Hybrid Mining Preview
+
+Current instructions: [README-V0.9.3-HYBRID-MINING-VI.md](README-V0.9.3-HYBRID-MINING-VI.md). Requires a new Core build for Hybrid; Community V0.9.2 retained.
 
 # V0.9.2 — Persistent Community Preview
 
-Current instructions: [README-V0.9.2-PERSISTENT-COMMUNITY-VI.md](README-V0.9.2-PERSISTENT-COMMUNITY-VI.md). The compatible [BTCN2 Core V4.2.1 release](https://github.com/btcnative2/BTCN2-Core/releases/tag/v4.2.1) includes this Web runtime; previous sections are historical.
+Current instructions: [README-V0.9.2-PERSISTENT-COMMUNITY-VI.md](README-V0.9.2-PERSISTENT-COMMUNITY-VI.md). Requires a new Core build; previous sections are historical.
 
 # V0.8.9 — Integrated Distributed Mining Setup
 

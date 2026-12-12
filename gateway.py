@@ -12,11 +12,11 @@ HEX=core.HEX
 def fields(x, names): return {k:x[k] for k in names.split() if k in x}
 def query(path, genesis, template=False):
     u=urlsplit(path); a=parse_qs(u.query, max_num_fields=3); q=a.get('q',[''])[0]; bh=a.get('block',[''])[0]
-    if u.path=='/api/version': return {'service':'BTCN2-Public-Gateway','api_version':1,'version':'0.8.5','chain':'main','genesis':genesis}
+    if u.path=='/api/version': return {'service':'BTCN2-Public-Gateway','api_version':1,'version':'0.9.5','chain':'main','genesis':genesis}
     if u.path=='/api/status':
         b=core.rpc('getblockchaininfo'); assert_main(b)
         n=core.safe('getnetworkinfo') or {}; m=core.safe('getmempoolinfo') or {}
-        return {'chain':fields(b,'chain blocks headers bestblockhash chainwork difficulty initialblockdownload verificationprogress randomx_background_height'),'connections':n.get('connections'),'mempool':fields(m,'size bytes usage'),'hashrate':core.safe('getnetworkhashps')}
+        return {'chain':fields(b,'chain blocks headers bestblockhash chainwork difficulty initialblockdownload verificationprogress randomx_background_height'),'connections':n.get('connections'),'mempool':fields(m,'size bytes usage'),'hashrate':core.safe('getnetworkhashps'),'mining_summary':core.mining_report_snapshot(b)[1]}
     if u.path=='/api/live':
         result=core.live_snapshot(allow_template=template); assert_main(result);return result
     if u.path=='/api/mining-history':

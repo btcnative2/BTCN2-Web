@@ -34,13 +34,13 @@ class RuntimeUpdateTest(unittest.TestCase):
         }
 
     def test_newer_runtime_installed_with_marker(self):
-        data = runtime_zip('0.9.4')
-        metadata = self.metadata('0.9.4', data)
+        data = runtime_zip('0.9.6')
+        metadata = self.metadata('0.9.6', data)
         with tempfile.TemporaryDirectory() as tmp, patch.object(runtime_update, 'fetch', side_effect=[json.dumps(metadata).encode(), data]):
             root = Path(tmp)
             runtime_update.check(root)
-            self.assertTrue(runtime_update.installed(root, '0.9.4'))
-            self.assertEqual(json.loads((root / 'current.json').read_text())['version'], '0.9.4')
+            self.assertTrue(runtime_update.installed(root, '0.9.6'))
+            self.assertEqual(json.loads((root / 'current.json').read_text())['version'], '0.9.6')
 
     def test_older_release_keeps_bundle(self):
         metadata = {'tag_name': 'v0.8.9', 'draft': False, 'prerelease': False}
@@ -64,8 +64,8 @@ class RuntimeUpdateTest(unittest.TestCase):
             self.assertFalse((root / '0.9.4').exists())
 
     def test_digest_mismatch_does_not_install(self):
-        data = runtime_zip('0.9.4')
-        metadata = self.metadata('0.9.4', data)
+        data = runtime_zip('0.9.6')
+        metadata = self.metadata('0.9.6', data)
         metadata['assets'][0]['digest'] = 'sha256:' + '0' * 64
         with tempfile.TemporaryDirectory() as tmp, patch.object(runtime_update, 'fetch', side_effect=[json.dumps(metadata).encode(), data]):
             with self.assertRaisesRegex(ValueError, 'SHA-256'):

@@ -87,6 +87,7 @@ def main():
             instance=secrets.token_hex(16);server.INSTANCE_ID=instance;server.LIFECYCLE_TOKEN=secrets.token_urlsafe(32);server.SHUTTING_DOWN=False
             server.FRONTEND_VERSION=version;server.UPDATE_STATUS=message
             if a.enable_mining: server.MINING.enable();print('Local mining controls enabled; automatic browser authorization.',flush=True)
+            if a.enable_mining and server.PUBLISHER:server.PUBLISHER.start()
             lifecycle.register(port,{'instance_id':instance,'token':server.LIFECYCLE_TOKEN,'rpc_identity':rpc_identity})
             thread=threading.Thread(target=http.serve_forever,daemon=True);thread.start()
             v=current()
@@ -104,6 +105,7 @@ def main():
         if http:
             if thread and thread.is_alive():http.shutdown();thread.join()
             http.server_close()
+            if server.PUBLISHER:server.PUBLISHER.close()
             server.MINING.stop()
             if server.MINING.cpu_thread and server.MINING.cpu_thread.is_alive():
                 print('Waiting for CPU worker and any in-flight RPC to finish...',flush=True);server.MINING.cpu_thread.join()

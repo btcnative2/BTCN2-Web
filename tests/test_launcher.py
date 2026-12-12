@@ -8,8 +8,8 @@ import updater
 
 class LauncherTests(unittest.TestCase):
     def test_reopen_newer_backend_with_same_rpc(self):
-        existing = {'service': 'BTCN2-Web', 'backend_version': '0.9.4',
-                    'version': '0.9.4', 'lifecycle_api': 1,
+        existing = {'service': 'BTCN2-Web', 'backend_version': '0.9.6',
+                    'version': '0.9.6', 'lifecycle_api': 1,
                     'mining_enabled': True, 'shutting_down': False}
         with patch.object(launcher.lifecycle, 'startup_lock'), \
              patch.object(launcher.lifecycle, 'occupied', return_value=True), \

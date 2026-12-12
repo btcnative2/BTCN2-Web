@@ -1,0 +1,100 @@
+"""Voluntary mining telemetry. No wallet, address, worker name or RPC credentials leave the node."""
+import json,math,re,threading,time,os,tempfile
+from pathlib import Path
+NAME=re.compile(r'[A-Za-z0-9 ._-]{1,48}\Z')
+NODE=re.compile(r'0[23][0-9a-f]{64}\Z')
+HASH=re.compile(r'[0-9a-f]{64}\Z')
+MODES={'cpu','hybrid','distributed','asic','asic_multi','idle'}
+def rate(x):
+    return round(x) if type(x) in (int,float) and math.isfinite(x) and 0<=x<=10**17 else -1
+
+def payload(a,chain,name):
+    running=a.get('running') is True and a.get('state')!='stopping'
+    mode=a.get('mode') if running else 'idle'
+    if mode=='cpu' and a.get('hybrid_effective'):mode='hybrid'
+    if mode not in MODES:raise ValueError('Unknown mode')
+    st=a.get('stats',{});rx=rate(st.get('rx_hps'));sha=rate(st.get('sha_hps'))
+    if mode=='distributed':
+        rows=[w.get('sha_hps_reported') for w in a.get('workers',[]) if w.get('online')]
+        sha=sum(rate(v) for v in rows) if rows and all(rate(v)>=0 for v in rows) else -1
+    elif mode=='asic_multi':
+        rows=[w.get('share_hps') for w in a.get('asic_devices',[]) if w.get('online')]
+        sha=sum(rate(v) for v in rows) if rows and all(rate(v)>=0 for v in rows) else -1
+    elif mode=='asic':rx=sha=-1 # Native bridge provides no measured rates.
+    if not running:rx=sha=0
+    parent=chain.get('bestblockhash');height=chain.get('blocks')
+    if not isinstance(parent,str) or not HASH.fullmatch(parent) or type(height)!=int or height<0:raise ValueError('Tip unavailable')
+    return [name,mode,running,height+1,parent,rx,sha]
+
+def reports(data,tip):
+    """Defensive normalization: only Core-verified reports, keyed by public key."""
+    out={}
+    if not isinstance(data,dict) or not isinstance(data.get('reports'),list):return []
+    for r in data['reports'][:256]:
+        if not isinstance(r,dict):continue
+        node=r.get('node_id');name=r.get('name');age=r.get('age');parent=r.get('parent');height=r.get('height');stamp=r.get('timestamp')
+        if not isinstance(node,str) or not NODE.fullmatch(node) or not isinstance(name,str) or not NAME.fullmatch(name) or not isinstance(r.get('mode'),str) or r.get('mode') not in MODES or type(r.get('running'))!=bool or type(age)!=int or not 0<=age<180 or type(stamp)!=int or type(height)!=int or height<1 or not isinstance(parent,str) or not HASH.fullmatch(parent):continue
+        if node in out and out[node]['timestamp']>=stamp:continue
+        out[node]={'node_id':node,'name':name,'mode':r['mode'],'running':r['running'],'height':height,'parent':parent,'rx_hps':None if rate(r.get('rx_hps'))<0 else rate(r.get('rx_hps')),'sha_hps':None if rate(r.get('sha_hps'))<0 else rate(r.get('sha_hps')),'timestamp':stamp,'age':age,'status':'stale' if age>=90 else 'mining' if r['running'] else 'idle','chain_status':'unknown' if not tip else 'same tip' if tip==parent else 'different tip','local':node==data.get('node_id')}
+    return sorted(out.values(),key=lambda r:(r['status']!='mining',r['node_id']))
+
+def summary(rows, tip, height, supported):
+    """Same-tip, fresh signed reports only. Unknown rates are not zeros."""
+    active=[r for r in rows if r['status']=='mining']
+    valid_tip=isinstance(tip,str) and HASH.fullmatch(tip) and type(height)==int and height>=0
+    eligible=[r for r in active if valid_tip and r['parent']==tip and r['height']==height+1]
+    result={'supported':supported,'tip':tip if valid_tip else None,'height':height if valid_tip else None,
+            'active_reporting_nodes':len(active) if supported is True else None,
+            'same_tip_miners':len(eligible) if supported is True and valid_tip else None,
+            'excluded_miners':len(active)-len(eligible) if supported is True and valid_tip else None}
+    for key in ('rx_hps','sha_hps'):
+        values=[r[key] for r in eligible if r[key] is not None]
+        result[key]=sum(values) if supported is True and values else None
+        result[key+'_reporters']=len(values) if supported is True and valid_tip else None
+    return result
+
+class Publisher:
+    def __init__(self,rpc,agent,path):
+        self.rpc=rpc;self.agent=agent;self.path=Path(path);self.lock=threading.RLock();self.stop_event=threading.Event();self.thread=None;self.last=None;self.last_at=0;self.error=None
+        self.settings={'enabled':False,'name':'BTCN2 Miner'}
+        try:
+            d=json.loads(self.path.read_text());self.settings=self.validate(d)
+        except (OSError,ValueError,TypeError):pass
+    @staticmethod
+    def validate(d):
+        if not isinstance(d,dict) or set(d)!={'enabled','name'} or type(d['enabled'])!=bool or not isinstance(d['name'],str) or not NAME.fullmatch(d['name']) or not d['name'].strip():raise ValueError('Name: 1–48 ASCII letters, numbers, spaces, dots, underscores or hyphens.')
+        return dict(d)
+    def configure(self,d):
+        d=self.validate(d)
+        with self.lock:
+            self.path.parent.mkdir(parents=True,exist_ok=True)
+            with tempfile.NamedTemporaryFile(mode='w',dir=self.path.parent,delete=False,encoding='utf-8') as f:
+                temp=f.name;json.dump(d,f)
+            try:os.replace(temp,self.path)
+            finally:
+                if os.path.exists(temp):os.unlink(temp)
+            self.settings=d;self.last_at=0
+        return self.status()
+    def status(self):
+        with self.lock:return dict(self.settings,error=self.error)
+    def tick(self,closing=False):
+        with self.lock:
+            enabled=self.settings['enabled'] and not closing
+            if not enabled and (not self.last or not self.last[2]):return
+            try:
+                a=self.agent().status(True) if enabled else {'running':False}
+                # Do not advertise idle agents repeatedly; send a single stop report.
+                if not a.get('running') and (not self.last or not self.last[2]):return
+                p=payload(a,self.rpc('getblockchaininfo'),self.settings['name'] if enabled else self.last[0]);now=time.monotonic()
+                if self.last and p[:3]==self.last[:3] and p[3:5]==self.last[3:5] and now-self.last_at<30:return
+                self.rpc('setminingheartbeat',*p);self.last=p;self.last_at=now;self.error=None
+            except Exception:self.error='Heartbeat unavailable; check Core support and connection.'
+    def start(self):
+        if self.thread:return
+        def run():
+            while not self.stop_event.is_set():self.tick();self.stop_event.wait(3)
+        self.thread=threading.Thread(target=run,daemon=True,name='mining-heartbeat');self.thread.start()
+    def close(self):
+        self.stop_event.set()
+        if self.thread:self.thread.join(timeout=18)
+        if not self.thread or not self.thread.is_alive():self.tick(closing=True)

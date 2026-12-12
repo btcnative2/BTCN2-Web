@@ -1,0 +1,6 @@
+BTCN2 Web V0.9.4 Live Mining Network Preview
+Python unittest discover -s tests: 109 tests PASS (includes 10 new telemetry tests; mock Core RPC for new functionality).
+JavaScript: 60 existing checks PASS; node --check public/history.js PASS.
+New tests: ID dedup, stale/expiry, mismatched tip, unknown rates, hybrid mode, LAN/ASIC aggregate, configuration opt-in and idle publication, invalid name, old Core fallback, public gateway redaction.
+Core patch: fixture generated from previous Community patch anchors + actual bundled community_relay.h; --check, apply, backup and repeated-apply refusal PASS. API definitions (RPCArg STR_HEX, ParseHashV, CPubKey comparators, RPCExamples constructor) checked against pinned V4.2.0 source. NOT checked against the user's modified local V4.2.2 worktree.
+Core C++ compilation, actual cryptographic signature verification, multi-hop relay, replay/flood test, Windows binary and mainnet end-to-end: NOT RUN. Regtest functional test provided for subsequent build.

@@ -1,0 +1,5 @@
+Python unittest discovery: 117 tests PASS (109 previous + 8 live statistics).
+Node JS checks: 60 existing assertions PASS; node --check for public JS and inline scripts PASS.
+Core integration fixture: --check non-mutating, apply, backup, duplicate rejection PASS.
+Core API/header declarations reviewed against pinned V4.2.0 source and V0.9.4 integration files.
+Core C++ compilation, actual Windows Qt build, multi-node functional test and live mainnet: NOT RUN.

@@ -5,7 +5,7 @@ from http.server import ThreadingHTTPServer,SimpleHTTPRequestHandler
 from urllib.parse import urlsplit,parse_qs
 ROOT=Path(__file__).resolve().parent
 PUBLIC=ROOT/'public'
-BACKEND_VERSION="0.9.3"
+BACKEND_VERSION="0.9.5"
 FRONTEND_VERSION=BACKEND_VERSION
 INSTANCE_ID=None
 LIFECYCLE_TOKEN=None
@@ -35,7 +35,7 @@ def safe(method,*args):
     except Exception: return None
 def status():
     b=rpc('getblockchaininfo'); n=safe('getnetworkinfo') or {}; m=safe('getmempoolinfo')
-    return {'chain':b,'connections':n.get('connections'),'version':n.get('subversion'),'mempool':m,'hashrate':safe('getnetworkhashps')}
+    return {'chain':b,'connections':n.get('connections'),'version':n.get('subversion'),'mempool':m,'hashrate':safe('getnetworkhashps'),'mining_summary': mining_report_snapshot(b)[1]}
 # Only immutable block summaries are cached; active-chain membership is checked separately.
 SUMMARY_CACHE=OrderedDict()
 SUMMARY_LOCK=threading.Lock()
@@ -136,6 +136,23 @@ def local_attribution(blockhash):
     except Exception:return None
 def record_mined(blockhash,mode,worker=None):
     history_index().record(blockhash,mode,worker)
+from mining_network import Publisher, reports, summary
+PUBLISHER=None
+
+def mining_report_snapshot(chain):
+    try:
+        data=rpc('getminingnetwork')
+        supported=isinstance(data,dict) and isinstance(data.get('reports'),list)
+        if not supported:data={};supported=None
+    except RPCError as e:
+        data={};supported=False if e.code==-32601 else None
+    chain=chain if isinstance(chain,dict) else {}
+    rows=reports(data,chain.get('bestblockhash'))
+    tip=chain.get('bestblockhash');height=chain.get('blocks')
+    # Detect tip races; do not present totals for a stale local tip.
+    if isinstance(tip,str) and safe('getbestblockhash')!=tip:tip=None;height=None
+    return rows,summary(rows,tip,height,supported),data,supported
+
 def network_activity(public=False):
     peers=rpc("getpeerinfo"); net=safe("getnetworkinfo") or {}
     result={"connections":net.get("connections",len(peers)),"peers":[],"local":None,"scope":"selected node connections only"}
@@ -143,6 +160,16 @@ def network_activity(public=False):
         result["peers"]=[{"id":p.get("id"),"network":p.get("network"),"height":p.get("synced_blocks"),"inbound":p.get("inbound"),"mining":"unknown"} for p in peers[:200]]
         a=MINING.status(True);st=a.get("stats",{});workers=a.get("workers",[])
         result["local"]={"miner_id":history_index().miner_id(),"running":a["running"],"mode":a.get("mode"),"sha_hps":st.get("sha_hps"),"rx_hps":st.get("rx_hps"),"workers":sum(bool(w.get("online")) for w in workers),"asic_workers":sum(bool(w.get("online")) for w in a.get("asic_devices",[])),"asic_share_hps":sum(w.get("share_hps") or 0 for w in a.get("asic_devices",[]) if w.get("online")) if a.get("mode")=="asic_multi" else None,"source":"local managed agent only"}
+    # Remote data comes only from the Core signature-verifying relay.
+    chain=safe('getblockchaininfo') or {}
+    result['reports'],result['summary'],data,result['relay_supported']=mining_report_snapshot(chain)
+    result['scope']='signed voluntary reports observed through compatible P2P peers; not global census'
+    if not public:
+        result['node_id']=data.get('node_id') or None
+        result['settings']=PUBLISHER.status() if PUBLISHER else {'enabled':False,'name':'BTCN2 Miner'}
+    else:
+        # Gateway may display already-public remote reports, never private agent data.
+        for row in result['reports']:row.pop('local',None)
     return result
 MINING=Agent(rpc,COOKIE,PORT,lambda method,*args: rpc(method,*args,timeout=180),on_mined=record_mined)
 # One-time launcher grants and per-tab sessions. Never expose the agent's master token.
@@ -181,9 +208,10 @@ def authorized(token):
         return not SHUTTING_DOWN and MINING.token is not None and token in SESSIONS
 
 def configure_rpc(port,cookie):
-    global PORT,COOKIE,MINING
+    global PORT,COOKIE,MINING,PUBLISHER
     PORT=port;COOKIE=Path(cookie)
     MINING=Agent(rpc,COOKIE,PORT,lambda method,*args:rpc(method,*args,timeout=180),on_mined=record_mined)
+    PUBLISHER=Publisher(rpc,lambda:MINING,COOKIE.parent/"mining-network.json")
 
 HEX=re.compile(r'^[0-9a-fA-F]{64}$')
 class Handler(SimpleHTTPRequestHandler):
@@ -212,7 +240,7 @@ class Handler(SimpleHTTPRequestHandler):
         host=self.headers.get('Host','')
         if host not in (f'127.0.0.1:{WEB_PORT}',f'localhost:{WEB_PORT}') or self.headers.get('Origin')!='http://'+host or self.headers.get('Sec-Fetch-Site') not in (None,'same-origin'):
             return self.reply_json(403,{'error':'Local same-origin requests only'})
-        if self.path not in ('/api/mining/start','/api/mining/rebalance','/api/mining/stop','/api/mining/session','/api/mining/stratum/setup','/api/mining/lan/setup','/api/community/start','/api/community/stop','/api/community/send'):return self.reply_json(404,{'error':'Unknown action'})
+        if self.path not in ('/api/mining/start','/api/mining/rebalance','/api/mining/stop','/api/mining/session','/api/mining/stratum/setup','/api/mining/lan/setup','/api/community/start','/api/community/stop','/api/community/send','/api/mining-network/settings'):return self.reply_json(404,{'error':'Unknown action'})
         if self.path!='/api/mining/session' and not authorized(self.headers.get('X-BTCN2-Mining-Token','')):return self.reply_json(403,{'error':'Local session authorization required'})
         try:
             if self.headers.get('Transfer-Encoding') or self.headers.get('Content-Type','').split(';')[0]!='application/json':raise ValueError()
@@ -225,6 +253,9 @@ class Handler(SimpleHTTPRequestHandler):
                 if set(data)!={'grant'} or not isinstance(data['grant'],str):raise ValueError()
                 session=exchange_grant(data['grant'])
                 return self.reply_json(200,{'data':{'token':session}}) if session else self.reply_json(403,{'error':'Launch authorization expired or invalid. Open Web again from Qt or Start.cmd.'})
+            if self.path=='/api/mining-network/settings':
+                if PUBLISHER is None or SHUTTING_DOWN:raise MiningError('Publisher unavailable')
+                return self.reply_json(200,{'data':PUBLISHER.configure(data)})
             if self.path.startswith('/api/community/'):
                 if SHUTTING_DOWN or not authorized(self.headers.get('X-BTCN2-Mining-Token','')):return self.reply_json(403,{'error':'Local session authorization required'})
                 try:
