@@ -1,6 +1,6 @@
 # V0.9.2 — Persistent Community Preview
 
-Current instructions: [README-V0.9.2-PERSISTENT-COMMUNITY-VI.md](README-V0.9.2-PERSISTENT-COMMUNITY-VI.md). Requires a new Core build; previous sections are historical.
+Current instructions: [README-V0.9.2-PERSISTENT-COMMUNITY-VI.md](README-V0.9.2-PERSISTENT-COMMUNITY-VI.md). The compatible [BTCN2 Core V4.2.1 release](https://github.com/btcnative2/BTCN2-Core/releases/tag/v4.2.1) includes this Web runtime; previous sections are historical.
 
 # V0.8.9 — Integrated Distributed Mining Setup
 
