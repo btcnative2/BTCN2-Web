@@ -7,7 +7,7 @@ This is a source and binary mapping for the local Windows Build 001 preview. It 
 - Public stable Web `v0.9.3` and `main` start at `eabc3cb`.
 - The public `v0.9.6-preview.1` tag points to `b8f0551`. Its packaged runtime declares `0.9.6`, channel `preview`, and no build number; its publisher key file is `null`. It is **not** Build 001.
 - Build 001 was frozen from the V0.9.6 revision worktree before commit `9f10567` was recorded. The build output and local Windows package contain the same executable. The packaged runtime declares `version=0.9.6`, `build=1`, `channel=preview` and includes the provisioned publisher public key that is now tracked in `publisher-key.json`.
-- Commit `9f10567` includes a later `launcher.py` improvement to reopen a newer running backend. That improvement was **not** in the Build 001 executable. The source proposed for `main` therefore goes beyond the exact Build 001 binary, and was tested separately. The subsequent cleanup commit changes documentation only.
+- The Build 001 executable contains the launcher change that reopens a newer backend. Its frozen launcher and all 15 other bundled project Python modules match the compiled source at `9f10567` after normalizing source filenames in code objects. The unpacked input archive has a different launcher. The executable itself was used for this comparison.
 
 Build 001's standalone `BTCN2-Web.exe` has SHA-256 `46de6e31ec1c3cf12a1aec8ed45dd1e2e27cadf352dfd7487dde78fc8afad2b8`. This is the hash in the local Windows package and the frozen build output. A clean-checkout, byte-for-byte reproduction of the binary has not been established; do not attribute it to the earlier public preview tag.
 
