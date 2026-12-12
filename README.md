@@ -1,3 +1,7 @@
+# V0.9.6 Build 001 — Build Revision Preview
+
+See [Build Revision guide (VI)](README-V0.9.6-BUILD-REVISION-VI.md). Signed full-runtime updates require a newly built compatible Qt and a provisioned publisher key.
+
 # V0.9.6 — Mandatory Mining Publication Preview
 
 Current instructions: [README-V0.9.6-MANDATORY-PUBLICATION-VI.md](README-V0.9.6-MANDATORY-PUBLICATION-VI.md). Official managed mining requires signed local publication; upgrade Core before starting. Prior release notes are historical.

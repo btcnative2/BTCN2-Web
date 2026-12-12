@@ -1,0 +1,8 @@
+Base V0.9.6 Python regression: 127 passed (Linux source run).
+New runtime revision tests: 8 passed (signed fixtures, mocked GitHub, same version update, downgrade, Core gate, invalid signatures/digest and unsafe ZIP paths).
+Qt patch anchor fixture tests: 2 passed. Not a C++ compilation or actual Core workspace test.
+Total Python test cases passed across separate runs: 137.
+JavaScript: 60 checks passed across 5 test scripts.
+Python compileall and version/cache preparation: passed.
+Not tested: PyInstaller Windows binary, actual Qt C++ build, embedded QRC, GitHub Release update end-to-end, real multi-node mining.
+Publisher signing key intentionally unprovisioned (null); test keys generated in memory only.

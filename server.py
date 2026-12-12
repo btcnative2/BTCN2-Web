@@ -5,8 +5,9 @@ from http.server import ThreadingHTTPServer,SimpleHTTPRequestHandler
 from urllib.parse import urlsplit,parse_qs
 ROOT=Path(__file__).resolve().parent
 PUBLIC=ROOT/'public'
-BACKEND_VERSION="0.9.6"
+from release_identity import VERSION as BACKEND_VERSION, BUILD as BACKEND_BUILD
 FRONTEND_VERSION=BACKEND_VERSION
+FRONTEND_BUILD=BACKEND_BUILD
 INSTANCE_ID=None
 LIFECYCLE_TOKEN=None
 SHUTTING_DOWN=False
@@ -314,7 +315,7 @@ class Handler(SimpleHTTPRequestHandler):
             return super().do_GET()
         try:
             args=parse_qs(u.query); q=args.get('q',[''])[0]; endpoint=u.path[5:]
-            if endpoint=='version': result={'version':FRONTEND_VERSION,'rpc_port':PORT,'service':'BTCN2-Web','api_version':1,'update_status':UPDATE_STATUS,'backend_version':BACKEND_VERSION,'instance_id':INSTANCE_ID,'lifecycle_api':1 if LIFECYCLE_TOKEN else 0,'mining_enabled':MINING.token is not None,'shutting_down':SHUTTING_DOWN}
+            if endpoint=='version': result={'version':FRONTEND_VERSION,'rpc_port':PORT,'service':'BTCN2-Web','api_version':1,'update_status':UPDATE_STATUS,'backend_version':BACKEND_VERSION,'backend_build':BACKEND_BUILD,'build':FRONTEND_BUILD,'instance_id':INSTANCE_ID,'lifecycle_api':1 if LIFECYCLE_TOKEN else 0,'mining_enabled':MINING.token is not None,'shutting_down':SHUTTING_DOWN}
             elif endpoint=='community/status':
                 if not authorized(self.headers.get('X-BTCN2-Mining-Token','')):return self.reply_json(403,{'error':'Open Web from Qt or Start.cmd to authorize Community.'})
                 try:result=dict(rpc('getcommunityinfo'),supported=True)
