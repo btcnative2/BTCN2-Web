@@ -9,6 +9,7 @@ from cpu_v3 import GENESIS, STALL_TIP, run as run_cpu, WorkerError
 from parallel_sha import cpu_limit, check_threads
 from asic_multi import Bridge, lan_ip, MAX_DEVICES
 import stratum_setup as setup
+import hybrid_cpu
 
 class MiningError(Exception): pass
 
@@ -29,7 +30,7 @@ def read_config():
 
 class Agent:
     def __init__(self,rpc,cookie,port,cpu_rpc=None,on_mined=None):
-        self.on_mined=on_mined; self.asic=None; self.stratum_port=3333; self.stratum_max=MAX_DEVICES; self.firewall_status=None
+        self.hybrid_requested=None;self.hybrid_effective=None;self.hybrid_metrics=None;self.hybrid_state=None;self.on_mined=on_mined; self.asic=None; self.stratum_port=3333; self.stratum_max=MAX_DEVICES; self.firewall_status=None
         self.lan=None;self.lan_server=None;self.cpu_rpc=cpu_rpc or rpc; self.cpu_thread=None; self.cpu_stop=threading.Event(); self.mode=None; self.cpu_threads=1; self.stats={}; self.rpc=rpc;self.cookie=cookie;self.port=port;self.token=None;self.lock=threading.RLock();self.proc=None;self.lines=collections.deque(maxlen=100);self.started=None;self.listen=None;self.last_stop=0;self.stopping=False
     def enable(self):
         self.token=secrets.token_urlsafe(32)
@@ -40,7 +41,7 @@ class Agent:
     def status(self,private=False):
         with self.lock:
             running=self._running(); s={'enabled':self.token is not None,'authorized':bool(private and self.token is not None),'running':running,'cpu_solo_supported':True,'max_devices':self.stratum_max if self.mode=='asic_multi' else 1,'distributed_configured':config_path().with_name('distributed.json').is_file(),'state':'stopping' if running and self.stopping else 'running' if running else 'stopped','configured':config_path().is_file()}
-            if private: s.update({'listen':self.listen,'port':self.stratum_port,'firewall_status':self.firewall_status,'uptime_seconds':int(time.monotonic()-self.started) if running and self.started else None,'exit_code':self.proc.poll() if self.proc else None,'log':list(self.lines),'mode':self.mode,'cpu_threads':self.cpu_threads,'cpu_max_threads':cpu_limit(),'stats':dict(self.stats),'workers':self.lan.snapshot() if self.lan else [],'lan_capacity':self.lan.capacity() if self.lan else None,'lan_port':self.lan_server.server_port if self.lan_server else None,'asic_devices':self.asic.monitor.snapshot() if self.asic else []})
+            if private: s.update({'listen':self.listen,'port':self.stratum_port,'firewall_status':self.firewall_status,'uptime_seconds':int(time.monotonic()-self.started) if running and self.started else None,'exit_code':self.proc.poll() if self.proc else None,'log':list(self.lines),'mode':self.mode,'cpu_threads':self.cpu_threads,'cpu_max_threads':cpu_limit(),'hybrid_requested':self.hybrid_requested if self.mode=='cpu' else None,'hybrid_effective':self.hybrid_effective if running and self.mode=='cpu' else None,'hybrid_metrics':self.hybrid_metrics if running and self.mode=='cpu' else None,'hybrid_state':self.hybrid_state if running and self.mode=='cpu' else None,'stats':dict(self.stats),'workers':self.lan.snapshot() if self.lan else [],'lan_capacity':self.lan.capacity() if self.lan else None,'lan_port':self.lan_server.server_port if self.lan_server else None,'asic_devices':self.asic.monitor.snapshot() if self.asic else []})
             return s
     def _log(self,line):
         # No arbitrary stdout, credentials, raw job or private network data in browser logs.
@@ -81,8 +82,28 @@ class Agent:
     def _cpu_update(self,**values):
         with self.lock:
             for k,v in values.items(): self.stats[k]=v if k.endswith('_hps') else self.stats.get(k,0)+v
+    def _get_alloc(self):
+        with self.lock:return self.hybrid_requested
+    def _auto_alloc(self,expected,rx):
+        with self.lock:
+            if self.hybrid_requested==expected and expected[2] and not self.stopping:
+                self.hybrid_requested=(expected[0],rx,True)
+    def _report_alloc(self,effective,metrics,state):
+        with self.lock:
+            self.hybrid_effective=effective;self.cpu_threads=effective[0];self.hybrid_state=state
+            if metrics is not None:self.hybrid_metrics=metrics or None
+    def rebalance(self,total,rx,auto):
+        try:requested=hybrid_cpu.allocation(total,rx,auto)
+        except WorkerError as e:raise MiningError(str(e)) from e
+        with self.lock:
+            if not self.token or not self._running() or self.mode!='cpu' or self.hybrid_requested is None or self.stopping:raise MiningError('No active Hybrid CPU session.')
+            self.hybrid_requested=requested
+            return self.status(True)
     def _cpu_run(self,address,allow_stalled,threads):
-        try: run_cpu(self.cpu_rpc,lambda:self.readiness(address,allow_stalled),address,self.cpu_stop,self._cpu_update,self._log,threads)
+        try:
+            if self.hybrid_requested is not None:
+                hybrid_cpu.run(self.cpu_rpc,lambda:self.readiness(address,allow_stalled),address,self.cpu_stop,self._cpu_update,self._log,self._get_alloc,self._auto_alloc,self._report_alloc)
+            else:run_cpu(self.cpu_rpc,lambda:self.readiness(address,allow_stalled),address,self.cpu_stop,self._cpu_update,self._log,threads)
         except Exception as e:
             # Do not expose RPC payloads or arbitrary errors containing secrets.
             from cpu_v3 import WorkerError
@@ -111,11 +132,16 @@ class Agent:
         if self.on_mined:
             try:self.on_mined(blockhash,'asic_multi',worker)
             except Exception:self._log('Mining history write failed; block submission unaffected.')
-    def start(self,address,password='',mode='asic',allow_stalled=False,threads=1,stratum=None):
+    def start(self,address,password='',mode='asic',allow_stalled=False,threads=1,stratum=None,hybrid=None):
         if not self.token: raise MiningError('Mining controls disabled.')
         if mode not in ('cpu','asic','distributed','asic_multi') or type(allow_stalled) is not bool: raise MiningError('Invalid mining mode or stalled-chain option.')
         try: check_threads(threads)
         except WorkerError as e: raise MiningError(str(e)) from e
+        if hybrid is not None:
+            if mode!='cpu' or not isinstance(hybrid,dict) or set(hybrid)!={'rx','auto'}:raise MiningError('Invalid Hybrid CPU settings.')
+            try:requested=hybrid_cpu.allocation(threads,hybrid['rx'],hybrid['auto'])
+            except WorkerError as e:raise MiningError(str(e)) from e
+        else:requested=None
         if mode!='cpu' and threads!=1: raise MiningError('Configure CPU Threads on each LAN worker; ASIC mode uses the native bridge.')
         if not isinstance(address,str) or not re.fullmatch('[A-Za-z0-9]{20,120}',address): raise MiningError('Enter a valid BTCN2 reward address, not a descriptor.')
         if mode in ('asic','asic_multi') and (not isinstance(password,str) or not re.fullmatch('[A-Za-z0-9_.!@#%+=-]{1,80}',password)): raise MiningError('Worker password must contain 1–80 supported characters.')
@@ -124,6 +150,11 @@ class Agent:
             if self._running(): raise MiningError('A managed miner is already running.')
             if time.monotonic()-self.last_stop<5: raise MiningError('Wait for the previous miner to stop before restarting.')
             info=self.readiness(address,allow_stalled)
+            if requested is not None:
+                try:support=self.rpc('help','dnacapacitymine')
+                except Exception:support=None
+                if not isinstance(support,str) or 'rx_threads' not in support:raise MiningError('Hybrid requires Core with rx_threads RPC. Apply Core patch and rebuild; legacy CPU remains available.')
+            self.hybrid_requested=requested;self.hybrid_effective=None;self.hybrid_metrics=None;self.hybrid_state=None
             self.asic=None
             if mode=='distributed':
                 try:
@@ -137,7 +168,7 @@ class Agent:
             if mode=='cpu':
                 self.proc=None;self.listen=None;self.mode='cpu';self.cpu_threads=threads;self.stats={};self.started=time.monotonic();self.stopping=False;self.cpu_stop.clear()
                 self.cpu_thread=threading.Thread(target=self._cpu_run,args=(address,allow_stalled,threads),daemon=True)
-                self._log('Experimental CPU V3 worker started (%d SHA workers; RandomX via Core).'%threads);self.cpu_thread.start();return self.status(True)
+                self._log('Hybrid CPU V3 started; allocation pending.' if requested is not None else 'Experimental CPU V3 worker started (%d SHA workers; RandomX via Core).'%threads);self.cpu_thread.start();return self.status(True)
             if mode=='asic_multi':
                 sock=None
                 try:

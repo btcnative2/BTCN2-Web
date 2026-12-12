@@ -2,7 +2,7 @@
 import base64, hashlib, io, json, os, re, shutil, tempfile, urllib.request, urllib.parse, zipfile
 from pathlib import Path
 
-VERSION = '0.9.2'
+VERSION = '0.9.3'
 API_VERSION = 1
 REPO = 'btcnative2/BTCN2-Web'
 BASE = f'https://github.com/{REPO}/releases'

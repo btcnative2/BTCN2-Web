@@ -13,7 +13,7 @@ class LifecycleTests(unittest.TestCase):
    self.assertFalse(l.known_command({'name':'python.exe','command':cmd}),cmd)
   self.assertFalse(l.known_command({'name':'BTCN2-Qt.exe','command':'BTCN2-Qt.exe'}))
   self.assertTrue(l.known_command({'name':'BTCN2-Web.exe','command':'"C:\\Web\\BTCN2-Web.exe" --bundled'}))
-  self.assertTrue(l.known_command({'name':'BTCN2-Web.exe','command':r'C:\BTCN2Build\Web\BTCN2-Web.exe --from-qt --rpc-port 19431 --cookie-file C:\Users\Example\AppData\Local\BTCNative2-V4.1\.cookie'}))
+  self.assertTrue(l.known_command({'name':'BTCN2-Web.exe','command':r'C:\BTCN2Build\Web\BTCN2-Web.exe --from-qt --rpc-port 19431 --cookie-file C:\Users\admin\AppData\Local\BTCNative2-V4.1\.cookie'}))
   self.assertFalse(l.known_command({'name':'BTCN2-Web.exe','command':r'C:\Web\BTCN2-Web.exe --from-qt --evil'}))
  def test_unknown_never_stopped(self):
   with patch.object(l,'legacy_version',return_value=None),patch.object(l,'stop_legacy') as stop:

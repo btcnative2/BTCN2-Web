@@ -5,7 +5,7 @@ from http.server import ThreadingHTTPServer,SimpleHTTPRequestHandler
 from urllib.parse import urlsplit,parse_qs
 ROOT=Path(__file__).resolve().parent
 PUBLIC=ROOT/'public'
-BACKEND_VERSION="0.9.2"
+BACKEND_VERSION="0.9.3"
 FRONTEND_VERSION=BACKEND_VERSION
 INSTANCE_ID=None
 LIFECYCLE_TOKEN=None
@@ -212,7 +212,7 @@ class Handler(SimpleHTTPRequestHandler):
         host=self.headers.get('Host','')
         if host not in (f'127.0.0.1:{WEB_PORT}',f'localhost:{WEB_PORT}') or self.headers.get('Origin')!='http://'+host or self.headers.get('Sec-Fetch-Site') not in (None,'same-origin'):
             return self.reply_json(403,{'error':'Local same-origin requests only'})
-        if self.path not in ('/api/mining/start','/api/mining/stop','/api/mining/session','/api/mining/stratum/setup','/api/mining/lan/setup','/api/community/start','/api/community/stop','/api/community/send'):return self.reply_json(404,{'error':'Unknown action'})
+        if self.path not in ('/api/mining/start','/api/mining/rebalance','/api/mining/stop','/api/mining/session','/api/mining/stratum/setup','/api/mining/lan/setup','/api/community/start','/api/community/stop','/api/community/send'):return self.reply_json(404,{'error':'Unknown action'})
         if self.path!='/api/mining/session' and not authorized(self.headers.get('X-BTCN2-Mining-Token','')):return self.reply_json(403,{'error':'Local session authorization required'})
         try:
             if self.headers.get('Transfer-Encoding') or self.headers.get('Content-Type','').split(';')[0]!='application/json':raise ValueError()
@@ -251,11 +251,17 @@ class Handler(SimpleHTTPRequestHandler):
                 try:result=stratum_setup.describe(config_path())
                 except stratum_setup.SetupError as e:raise MiningError(str(e)) from e
                 return self.reply_json(200,{'data':result})
+            if self.path.endswith('/rebalance'):
+                if set(data)!={'threads','rx','auto'}:raise ValueError()
+                with MINING.lock:
+                    if SHUTTING_DOWN or not authorized(self.headers.get('X-BTCN2-Mining-Token','')):raise MiningError('Session no longer authorized.')
+                    result=MINING.rebalance(data['threads'],data['rx'],data['auto'])
+                return self.reply_json(200,{'data':result})
             if self.path.endswith('/start'):
-                if not {'address'}<=set(data)<={'address','password','mode','allow_stalled','threads','stratum'}:raise ValueError()
+                if not {'address'}<=set(data)<={'address','password','mode','allow_stalled','threads','stratum','hybrid'}:raise ValueError()
                 with MINING.lock:
                     if SHUTTING_DOWN or not authorized(self.headers.get('X-BTCN2-Mining-Token','')):raise MiningError('Web backend is shutting down or session locked.')
-                    result=MINING.start(data['address'],data.get('password',''),data.get('mode','asic'),data.get('allow_stalled',False),data.get('threads',1),data.get('stratum'))
+                    result=MINING.start(data['address'],data.get('password',''),data.get('mode','asic'),data.get('allow_stalled',False),data.get('threads',1),data.get('stratum'),data.get('hybrid'))
             else:
                 if data:raise ValueError()
                 result=MINING.stop()
