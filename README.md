@@ -16,6 +16,7 @@ For a compatible Qt package, the embedded runtime is extracted under the selecte
 - [Persistent Community](README-V0.9.2-PERSISTENT-COMMUNITY-VI.md)
 - [Mandatory mining publication](README-V0.9.6-MANDATORY-PUBLICATION-VI.md)
 - [Version and Build Revision](README-V0.9.6-BUILD-REVISION-VI.md)
+- [Build 001 source provenance](docs/BUILD-REVISION-PROVENANCE.md)
 - [Release packaging](docs/RELEASE-GUIDE.md)
 - [Automatic updates](docs/AUTO-UPDATE-GUIDE.md)
 - [Historical version guides](docs/archive/README.md)
