@@ -47,7 +47,12 @@ def main():
             if existing and existing.get('service')=='BTCN2-Web' and existing.get('backend_version'):
                 try:newer=updater.ver(existing['backend_version'])>updater.ver(updater.VERSION)
                 except ValueError:newer=True
-                if newer:raise lifecycle.LifecycleError('A newer backend is already running; refusing downgrade.')
+                if newer:
+                    if (existing.get('lifecycle_api')==1 and existing.get('mining_enabled') is a.enable_mining
+                            and not existing.get('shutting_down') and same_rpc(port,rpc_identity)):
+                        print('Newer BTCN2 Web backend already running; reopening it without downgrade.',flush=True)
+                        open_page(existing['backend_version']);return 0
+                    raise lifecycle.LifecycleError('A newer backend is already running; refusing downgrade.')
             # Reopen an active miner on the verified previous backend, not a second miner.
             # The user can stop it in that browser, then rerun this launcher to upgrade.
             def resume_active():
