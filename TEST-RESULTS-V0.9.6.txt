@@ -1,6 +1,7 @@
-V0.9.6 source preview test results
-Python: 127 tests passed (unittest discover -s tests), including 10 new tests covering mandatory publication and HTTP API.
-JavaScript: 60 checks passed across five existing test files; public JS syntax checks passed.
-public/docs mirrored assets checked byte-for-byte.
-Core patch: 3 anchors checked on fixture from V0.9.5 package; application, backup and repeated-apply refusal passed. No actual C++ compilation or real Core relay test performed.
-Functional Core regtest supplied, not executed. Windows packaging/build and multi-node mainnet unverified.
+V0.9.6 integrated preview test results (2026-12-12)
+Web Python: 137 tests passed, 2 skipped (unittest discover -s tests).
+Web JavaScript: six test files passed. Packaged Windows runtime ZIP passed integrity and installation validation.
+Core patch: 5 anchors checked on the V0.9.5 Core source. RPC result schema and setminingheartbeat response were corrected after an initial functional failure.
+Core Qt, CLI and daemon: Windows Release build passed. Qt regtest RPC smoke passed.
+Core functional regtest: p2p_btcn2_mandatory_publication, p2p_btcn2_mining_network, p2p_btcn2_mining_summary and p2p_btcn2_community passed. The summary test was updated to expect wrong-parent publication rejection.
+Not verified: physical ASIC, Bitaxe, LAN Worker, two Qt instances over Tor, multi-node mainnet mining.
