@@ -41,6 +41,13 @@ class CPU(unittest.TestCase):
     old=info[field];info[field]=bad
     with self.assertRaises(m.MiningError):a.readiness('test',True)
     info[field]=old
+   info.update(randomx_background_height=0,randomx_background_remaining=18923,randomx_background_required=False)
+   self.assertEqual(a.readiness('test',True),info)
+   with self.assertRaises(m.MiningError):a.readiness('test',False)
+   for flag in (True,None,0,'false'):
+    info['randomx_background_required']=flag
+    with self.assertRaisesRegex(m.MiningError,'audit'):a.readiness('test',True)
+   info['randomx_background_required']=False
    net['warnings']=['bad']
    with self.assertRaises(m.MiningError):a.readiness('test',True)
 if __name__=='__main__':unittest.main()

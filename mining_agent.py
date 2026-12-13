@@ -68,12 +68,16 @@ class Agent:
             info=self.rpc('getblockchaininfo'); net=self.rpc('getnetworkinfo'); valid=self.rpc('validateaddress',address)
             if info.get('chain')!='main' or self.rpc('getblockhash',0)!=GENESIS: raise MiningError('Node mainnet/genesis mismatch.')
             if type(info.get('blocks')) is not int or info.get('blocks')!=info.get('headers'): raise MiningError('Node still syncing / IBD.')
-            if type(info.get('randomx_background_height')) is not int or info['randomx_background_height']<info['blocks'] or info.get('randomx_background_remaining')!=0: raise MiningError('RandomX audit is incomplete or unavailable.')
+            # Core verifies history in the foreground when it reports that no audit is required.
+            if info.get('randomx_background_required') is not False:
+                height = info.get('randomx_background_height')
+                if type(height) is not int or height < info['blocks'] or info.get('randomx_background_remaining') != 0:
+                    raise MiningError('RandomX audit is incomplete or unavailable.')
             if info.get('capacity_ticket_version_next')!=3: raise MiningError('Next block does not report Capacity Ticket V3.')
             if net.get('networkactive') is False or not net.get('connections',0): raise MiningError('Node has no peers.')
             if info.get('warnings') not in (None,[], '') or net.get('warnings') not in (None,[], ''): raise MiningError('Node reports warnings; mining blocked.')
             if info.get('initialblockdownload') is not False:
-                if not (allow_stalled is True and info.get('initialblockdownload') is True and info['blocks']==18923 and info.get('bestblockhash')==STALL_TIP and info.get('randomx_background_remaining')==0 and info.get('randomx_background_height')==18923 and info.get('warnings') in ([], '') and net.get('warnings') in ([], '') and type(info.get('time')) is int and time.time()-info['time']>86400):
+                if not (allow_stalled is True and info.get('initialblockdownload') is True and info['blocks']==18923 and info.get('bestblockhash')==STALL_TIP and info.get('warnings') in ([], '') and net.get('warnings') in ([], '') and type(info.get('time')) is int and time.time()-info['time']>86400):
                     raise MiningError('Node still syncing / IBD. Stalled exception requires exact audited tip and explicit opt-in.')
             if valid.get('isvalid') is not True: raise MiningError('Invalid reward address for this node.')
             if not self.cookie.is_file(): raise MiningError('RPC cookie missing.')

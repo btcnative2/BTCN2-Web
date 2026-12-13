@@ -2,7 +2,7 @@
 
 BTC Native2 — Rebooting the Spirit of Bitcoin 2009.
 
-[Version 0.9.6 Build 004 release notes](docs/RELEASE-0.9.6-B004.md)
+[Version 0.9.6 Build 007 release notes](docs/RELEASE-0.9.6-B007.md)
 
 BTCN2 Web is an optional local interface for Mining Studio, Live Mining Network, P2P Community, and related node tools. It works with compatible BTCN2 Core releases and is not required to run a node or participate in peer-to-peer consensus.
 
