@@ -4,7 +4,7 @@ const N=(tag,txt,cls)=>{const n=document.createElement(tag);if(txt!=null)n.textC
 const fmt=v=>v==null?'—':typeof v==='number'?v.toLocaleString('en-US',{maximumFractionDigits:2}):String(v);
 const count=b=>b.nTx??b.tx?.length;
 const date=t=>t?new Date(t*1000).toLocaleString():'—';
-const money=v=>v==null?'—':Number(v).toFixed(8)+' N2';
+const money=v=>v==null?'—':Number(v).toFixed(8)+' BTCN2';
 const short=s=>String(s||'').slice(0,8);
 const own=(o,k)=>Object.prototype.hasOwnProperty.call(o||{},k);
 function click(txt,fn,cls='link-button'){let b=N('button',txt,cls);b.type='button';b.onclick=fn;return b}
