@@ -215,6 +215,56 @@ def configure_rpc(port,cookie):
     PUBLISHER=Publisher(rpc,lambda:MINING,COOKIE.parent/"mining-network.json")
     MINING.publication_guard=PUBLISHER.prepare
 
+# PRIV-001: release history is local-only until explicit refresh.
+RELEASES_URL='https://api.github.com/repos/btcnative2/BTCN2-Core/releases?per_page=8'
+RELEASES_CACHE=[]
+RELEASES_LOCK=threading.Lock()
+RELEASES_REFRESH_LOCK=threading.Lock()
+
+class ReleaseRedirectDenied(urllib.request.HTTPRedirectHandler):
+    def redirect_request(self,req,fp,code,msg,headers,newurl):
+        raise ValueError('Release feed redirect rejected')
+
+def cached_releases():
+    with RELEASES_LOCK:
+        return [dict(row) for row in RELEASES_CACHE]
+
+def refresh_releases():
+    if not RELEASES_REFRESH_LOCK.acquire(False):
+        raise MiningError('Release refresh already running')
+    try:
+        # Only this explicit action may contact the release feed.
+        opener=urllib.request.build_opener(ReleaseRedirectDenied())
+        request=urllib.request.Request(
+            RELEASES_URL,
+            headers={'User-Agent':'BTCN2-Web','Accept':'application/json'}
+        )
+        with opener.open(request,timeout=10) as response:
+            body=response.read(1048577)
+        if len(body)>1048576:
+            raise ValueError('Release feed too large')
+        rows=json.loads(body)
+        if not isinstance(rows,list):
+            raise ValueError('Invalid release feed')
+        result=[]
+        for row in rows[:8]:
+            if not isinstance(row,dict):
+                continue
+            url=row.get('html_url')
+            if not isinstance(url,str):
+                continue
+            if not url.startswith('https://github.com/btcnative2/BTCN2-Core/releases/'):
+                continue
+            result.append({
+                k:row.get(k) if isinstance(row.get(k),str) else ''
+                for k in ('name','tag_name','html_url','published_at')
+            })
+        with RELEASES_LOCK:
+            RELEASES_CACHE[:]=result
+        return cached_releases()
+    finally:
+        RELEASES_REFRESH_LOCK.release()
+
 HEX=re.compile(r'^[0-9a-fA-F]{64}$')
 class Handler(SimpleHTTPRequestHandler):
     def __init__(self,*a,**kw): super().__init__(*a,directory=str(PUBLIC),**kw)
@@ -242,7 +292,7 @@ class Handler(SimpleHTTPRequestHandler):
         host=self.headers.get('Host','')
         if host not in (f'127.0.0.1:{WEB_PORT}',f'localhost:{WEB_PORT}') or self.headers.get('Origin')!='http://'+host or self.headers.get('Sec-Fetch-Site') not in (None,'same-origin'):
             return self.reply_json(403,{'error':'Local same-origin requests only'})
-        if self.path not in ('/api/mining/start','/api/mining/rebalance','/api/mining/stop','/api/mining/session','/api/mining/stratum/setup','/api/mining/lan/setup','/api/community/start','/api/community/stop','/api/community/send','/api/mining-network/settings'):return self.reply_json(404,{'error':'Unknown action'})
+        if self.path not in ('/api/mining/start','/api/mining/rebalance','/api/mining/stop','/api/mining/session','/api/mining/stratum/setup','/api/mining/lan/setup','/api/community/start','/api/community/stop','/api/community/send','/api/mining-network/settings','/api/releases/refresh'):return self.reply_json(404,{'error':'Unknown action'})
         if self.path!='/api/mining/session' and not authorized(self.headers.get('X-BTCN2-Mining-Token','')):return self.reply_json(403,{'error':'Local session authorization required'})
         try:
             if self.headers.get('Transfer-Encoding') or self.headers.get('Content-Type','').split(';')[0]!='application/json':raise ValueError()
@@ -255,6 +305,17 @@ class Handler(SimpleHTTPRequestHandler):
                 if set(data)!={'grant'} or not isinstance(data['grant'],str):raise ValueError()
                 session=exchange_grant(data['grant'])
                 return self.reply_json(200,{'data':{'token':session}}) if session else self.reply_json(403,{'error':'Launch authorization expired or invalid. Open Web again from Qt or Start.cmd.'})
+            if self.path=='/api/releases/refresh':
+                if set(data)!={'consent'} or data['consent'] is not True:
+                    return self.reply_json(400,{'error':'Explicit Internet consent required'})
+                if SHUTTING_DOWN or not authorized(self.headers.get('X-BTCN2-Mining-Token','')):
+                    return self.reply_json(403,{'error':'Local session authorization required'})
+                try:
+                    return self.reply_json(200,{'data':refresh_releases()})
+                except MiningError as e:
+                    return self.reply_json(409,{'error':str(e)})
+                except Exception:
+                    return self.reply_json(503,{'error':'Release feed unavailable. Cached history retained.'})
             if self.path=='/api/mining-network/settings':
                 if PUBLISHER is None or SHUTTING_DOWN:raise MiningError('Publisher unavailable')
                 try:return self.reply_json(200,{'data':PUBLISHER.configure(data)})
@@ -348,7 +409,7 @@ class Handler(SimpleHTTPRequestHandler):
                 result=rpc('getrawtransaction',q,True,*([bh] if bh else []))
             elif endpoint=='mempool': result=rpc('getrawmempool')[:200]
             elif endpoint=='releases':
-                with urllib.request.urlopen(urllib.request.Request('https://api.github.com/repos/btcnative2/BTCN2-Core/releases?per_page=8',headers={'User-Agent':'BTCN2-Web'}),timeout=10) as r: result=[{k:x.get(k) for k in ('name','tag_name','html_url','published_at')} for x in json.load(r)]
+                result=cached_releases()
             else: raise ValueError('Unknown endpoint')
             code=200; payload={'data':result}
         except RPCError as e: code=503; payload={'error':'RPC unavailable or request rejected: '+str(e.code),'rpc_code':e.code}

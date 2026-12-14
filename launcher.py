@@ -94,7 +94,7 @@ def main():
             # Prepare new frontend before stopping the previous backend.
             tmp=tempfile.TemporaryDirectory(prefix='btcn2-web-')
             cache=lifecycle.state_dir()/'releases'
-            try:version,files,message=updater.select(ROOT,cache,a.offline,a.bundled or a.enable_mining)
+            try:version,files,message=updater.select(ROOT,cache,True,True)
             except OSError:version,files,message=updater.VERSION,None,'Cache unavailable; bundled frontend'
             server.PUBLIC=ROOT/'public'
             if files is not None:
