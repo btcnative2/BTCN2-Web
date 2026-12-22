@@ -1,0 +1,7 @@
+{
+  "name": "btcn2-web",
+  "compatibility_date": "2026-12-22",
+  "assets": {
+    "directory": "./public"
+  }
+}
