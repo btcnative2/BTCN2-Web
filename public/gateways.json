@@ -1,5 +1,7 @@
 {
-  "api_version": 1,
-  "genesis": null,
-  "gateways": []
+    "api_version":  1,
+    "genesis":  "0000004cba78c3e592e47b5d9b2dc974f39e943f9ff1896cd962271c2593effb",
+    "gateways":  [
+                     "https://api.btcn2.org"
+                 ]
 }
